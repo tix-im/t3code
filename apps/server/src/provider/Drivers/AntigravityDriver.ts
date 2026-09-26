@@ -7,6 +7,7 @@ import {
   settingsSecretLiteral,
 } from "@t3tools/contracts";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
+import { applyDirenvEnvironment } from "../DirenvEnvironment.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveSelfInvocation } from "@t3tools/shared/nodeRuntime";
 import {
@@ -377,9 +378,12 @@ export const AntigravityDriver: ProviderDriver<
       const { processEnvironment: threadEnvironment, ...runtimeInput } = input;
       const { executable, spawn } = yield* prepareSpawn(
         runtimeInput.cwd,
-        threadEnvironment === undefined
-          ? processEnvironment
-          : { ...processEnvironment, ...threadEnvironment },
+        applyDirenvEnvironment(
+          threadEnvironment === undefined
+            ? processEnvironment
+            : { ...processEnvironment, ...threadEnvironment },
+          runtimeInput.direnvEnvironment,
+        ),
       );
       const runtime = yield* makeAntigravityAcpRuntime({
         ...runtimeInput,
@@ -389,7 +393,10 @@ export const AntigravityDriver: ProviderDriver<
       }).pipe(Effect.provideService(SecureRandom.SecureRandom, random));
       const startCompatible = Effect.fn("AntigravityDriver.startCompatible")(function* () {
         // A launcher can select a different runtime based on the thread's environment.
-        const observeVersion = executable.version === null && threadEnvironment === undefined;
+        const observeVersion =
+          executable.version === null &&
+          threadEnvironment === undefined &&
+          runtimeInput.direnvEnvironment === undefined;
         const attempt = observeVersion ? ++nextExternalAttempt : 0;
         const identity = observeVersion
           ? yield* externalExecutableIdentity(executable.executablePath)

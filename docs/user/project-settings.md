@@ -46,6 +46,15 @@ Enable automatic cleanup in **Settings → Worktrees → Cleanup** (off by defau
 - **Manual run**: Click **Delete now** to run rules immediately and inspect what was removed, kept, or orphaned (untracked folders are listed but never auto-deleted).
 - **Captures and logs**: Browser captures and rotated logs have separate machine-wide retention periods.
 
+## Project environments with direnv
+
+If a project uses [direnv](https://direnv.net), agents start with the environment its `.envrc` gives your shell, such as the tools from a Nix dev shell.
+
+- **Trust**: Only an `.envrc` approved with `direnv allow` is loaded. A blocked or failing one shows a warning in the thread and the agent continues without it. **Allow .envrc** on the warning approves a blocked one without opening a terminal. direnv approves each directory separately, so a new worktree needs its own allow.
+- **Changes**: Like your shell, T3 Code checks the environment before each message. After you allow or edit the `.envrc`, or update a file it watches such as `flake.lock`, your next message restarts the agent with the new environment and the conversation continues.
+- **Not supported**: Cursor agents run through the Cursor SDK, which takes no environment. OpenCode 2 shares one server across an instance's projects. Neither gets the project's `.envrc`.
+- **Turn off**: Disable **Load direnv environment** in **Settings → General**, for an environment or one project.
+
 ## Keep the default branch current
 
 Enable **Settings → Source control & issues → Automatically pull** to fast-forward clean default-branch checkouts from their configured upstream. Skips checkouts with local changes, untracked files, local commits, other branches, or no upstream.
