@@ -9,6 +9,8 @@ const DEFAULT_SHUTDOWN_GRACE = Duration.seconds(5);
 // Capture before config and bootstrap reads to detect launcher loss during startup.
 const startupParentPid = process.ppid;
 
+export const launcherIsGone = (): boolean => process.ppid !== startupParentPid;
+
 interface LauncherWatchOptions {
   readonly launcherPid?: number;
   readonly getParentPid?: () => number;
