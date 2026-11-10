@@ -1,4 +1,4 @@
-import { makePluginRpcHandlers } from "../plugins/installed.ts";
+import { makePluginRpcHandlers, pluginRpcContext } from "../plugins/installed.ts";
 import {
   AgentToolsListError,
   GitCommandError,
@@ -3905,6 +3905,7 @@ export const layer = Layer.unwrap(
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const sql = yield* SqlClient.SqlClient;
+    const pluginContext = yield* pluginRpcContext;
     return HttpRouter.add(
       "GET",
       "/ws",
@@ -3985,6 +3986,7 @@ export const layer = Layer.unwrap(
               Layer.provide(DefectReporter.layer),
               Layer.provide(AcpRegistrySessions.layer),
               Layer.provide(Layer.succeed(SqlClient.SqlClient, sql)),
+              Layer.provide(Layer.succeedContext(pluginContext)),
               // Installs outlive the connection that started them and lock across clients.
               Layer.provide(
                 Layer.succeed(
