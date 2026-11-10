@@ -29,6 +29,7 @@ import {
   AuthOrchestrationOperateScope,
   type EnvironmentId,
   type EnvironmentMachineKind,
+  type ServerProviderIcon,
 } from "@t3tools/contracts";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
@@ -951,7 +952,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   const dormant = useSwipeRowDormant(props.activationKey);
 
   const selectThread = () => onSelectThread(thread);
-  const { providerStack, providerIconUrl } = useMemo(() => {
+  const { providerStack, providerIconUrl, providerIcon } = useMemo(() => {
     const provider = props.providers?.find(
       (candidate) =>
         candidate.instanceId ===
@@ -960,6 +961,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     return {
       providerStack: resolveThreadListV2ProviderStack(thread, props.providers),
       providerIconUrl: provider?.iconUrl,
+      providerIcon: provider?.icon,
     };
   }, [thread, props.providers]);
 
@@ -1516,6 +1518,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       ? {
           instance: providerInstance,
           iconUrl: providerIconUrl,
+          icon: providerIcon,
           nameLabel: providerNameLabel,
           earlier: providerStack.slice(0, -1),
         }
@@ -1843,6 +1846,7 @@ export interface ThreadRowItemContent {
   readonly agents: {
     readonly instance: ThreadRowProviderInstance;
     readonly iconUrl: string | null | undefined;
+    readonly icon?: ServerProviderIcon | undefined;
     readonly nameLabel: string | null;
     /** Providers the thread was handed off from, oldest first. */
     readonly earlier?: ReadonlyArray<ThreadListProvider>;
@@ -2005,6 +2009,7 @@ export function threadRowItemNode(
           ))}
           <ProviderInstanceIcon
             iconUrl={agents.iconUrl}
+            instanceIcon={agents.icon}
             provider={agents.instance.driverKind}
             size={14}
             displayName={agents.instance.displayName}
