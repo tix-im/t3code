@@ -158,6 +158,8 @@ import { useThreadHasUnsentDraft } from "../../composerDraftStore";
 import { ThreadDetailsIssueRows } from "../chat/ThreadDetailsIssueRows";
 import { IssueGlyph, issueStatePresentation } from "../issue/issuePresentation";
 import { useThreadIntentPrefetch } from "./useThreadIntentPrefetch";
+import { PluginSidebarThreadAction, usePluginSidebarThread } from "../../plugins";
+import type { PluginSidebarThread } from "../../plugins/api";
 
 // The fields thread rows show. Provider status pushes refresh `checkedAt`,
 // status and auth on every provider; leaving those out keeps each
@@ -313,6 +315,7 @@ function SidebarThreadTooltip({
   branchMismatch,
   terminalStatus,
   terminalProcessCount,
+  pluginThread,
 }: {
   thread: SidebarThreadSummary;
   project: ProjectFaviconProject | null;
@@ -330,6 +333,7 @@ function SidebarThreadTooltip({
   } | null;
   terminalStatus: TerminalStatusIndicator | null;
   terminalProcessCount: number;
+  pluginThread?: PluginSidebarThread | undefined;
 }) {
   const driverKind = providerEntry?.driverKind ?? null;
   const worktreePath = thread.worktreePath?.trim();
@@ -431,6 +435,18 @@ function SidebarThreadTooltip({
             </div>
           </div>
         ) : null}
+        {pluginThread?.summary ? (
+          <div className="flex min-w-0 items-center gap-2">
+            <pluginThread.summary.icon className="size-3 shrink-0 stroke-muted-foreground" />
+            <div className="min-w-0 truncate text-foreground/75">{pluginThread.summary.text}</div>
+          </div>
+        ) : null}
+        {pluginThread?.items?.map((item) => (
+          <div key={item.key} className="flex min-w-0 items-center gap-2 pl-5">
+            <item.icon aria-hidden className={cn("size-3 shrink-0", item.iconClassName)} />
+            <div className="min-w-0 truncate text-foreground/75">{item.label}</div>
+          </div>
+        ))}
         {thread.runtime?.lastError ? (
           <div
             className={cn(
@@ -857,6 +873,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
 
   const isUnread = hasUnseenCompletion({ ...thread, lastVisitedAt });
   const status = resolveSidebarRowStatus({ ...thread, lastVisitedAt });
+  const pluginThread = usePluginSidebarThread(threadKey);
   const lastVisitedDate = lastVisitedAt === undefined ? null : parseTimestampDate(lastVisitedAt);
   const wokeAtDate = props.wokeAt === null ? null : parseTimestampDate(props.wokeAt);
   const isWoke =
@@ -945,6 +962,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         }
       : runStatus;
   const isWokeStatus = topStatus?.icon === "woke";
+  // External work outranks an idle row's Done, but never the thread's own activity or requests.
+  const pluginStatus =
+    topStatus === null || topStatus.icon === "done" ? pluginThread?.status : undefined;
+  const pluginItems = pluginThread?.items ?? [];
 
   const branchMismatch = resolveLocalCheckoutBranchMismatch({
     effectiveEnvMode: thread.worktreePath === null ? "local" : "worktree",
@@ -981,6 +1002,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       branchMismatch={branchMismatch}
       terminalStatus={terminalStatus}
       terminalProcessCount={terminalProcessCount}
+      pluginThread={pluginThread}
     />
   );
 
@@ -1103,7 +1125,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     canTriageThread && props.snoozeSupported && canSnooze(thread, { now: snoozeGateNow });
   // Closing here, not just masking, keeps the menu from reopening when the button returns.
   if (snoozeMenuOpenRaw && !showSnoozeButton) setSnoozeMenuOpen(false);
-  const snoozeMenuOpen = snoozeMenuOpenRaw && showSnoozeButton;
+  const [pluginActionOpen, setPluginActionOpen] = useState(false);
+  const snoozeButtonOpen = snoozeMenuOpenRaw && showSnoozeButton;
+  // Either popup keeps the row controls up and its own tooltip closed.
+  const snoozeMenuOpen = snoozeButtonOpen || pluginActionOpen;
   const jumpHintLabel = snoozeMenuOpen ? null : props.jumpLabel;
   const handlePrClick = (event: ReactMouseEvent<HTMLElement>, targetUrl?: string) => {
     const url = targetUrl ?? pr?.url ?? currentLinkedPr?.url;
@@ -1477,6 +1502,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   // The status takes the time's place, wherever the layout puts the time.
   const statusNode = pendingSync ? (
     <PendingSyncLabel />
+  ) : pluginStatus ? (
+    <span className="inline-flex items-center gap-1 font-medium text-info-foreground">
+      <pluginStatus.icon aria-hidden className="size-4 shrink-0" />
+      {pluginStatus.label}
+    </span>
   ) : topStatus ? (
     isWokeStatus ? (
       <SharedTooltipTrigger
@@ -1698,7 +1728,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     20 +
     (middleFolds ? 0 : 24) +
     (bottomFolds ? 0 : titleLine === "bottom" ? 22 : 18) +
-    (titleWraps && !titleGrows ? 20 : 0);
+    (titleWraps && !titleGrows ? 20 : 0) +
+    (pluginItems.length > 0 ? 18 : 0);
   const shows = (id: SidebarRowItemId) => !props.layout.hidden.some((token) => token.id === id);
 
   if (variant !== "card") {
@@ -1822,6 +1853,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                         </>
                       }
                     />
+                  ) : inFolder && pluginStatus ? (
+                    <span className="inline-flex items-center gap-1 text-xs font-medium text-info-foreground">
+                      <pluginStatus.icon aria-hidden className="size-3 shrink-0" />
+                      {pluginStatus.label}
+                    </span>
                   ) : inFolder && topStatus ? (
                     // Folder rows have no status line, so the status takes the time slot.
                     <span
@@ -2010,7 +2046,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(thread)} />
                   ) : null}
                 </span>
-                {props.settlementSupported || showSnoozeButton || hasUnsentDraft ? (
+                {props.settlementSupported ||
+                showSnoozeButton ||
+                hasUnsentDraft ||
+                pluginThread ? (
                   <span
                     className={cn(
                       // Mouse clicks leave Settle focused; focus-within would pin controls over
@@ -2038,9 +2077,16 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                         <XIcon className="size-3.5" />
                       </SharedTooltipTrigger>
                     ) : null}
+                    {pluginThread ? (
+                      <PluginSidebarThreadAction
+                        environmentId={thread.environmentId}
+                        threadId={thread.id}
+                        onOpenChange={setPluginActionOpen}
+                      />
+                    ) : null}
                     {showSnoozeButton ? (
                       <SnoozeMenuButton
-                        open={snoozeMenuOpen}
+                        open={snoozeButtonOpen}
                         onOpenChange={setSnoozeMenuOpen}
                         onSnooze={handleSnoozePreset}
                         timestampFormat={props.timestampFormat}
@@ -2091,6 +2137,16 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             </div>
           )}
           {metaLine}
+          {pluginItems.length > 0 ? (
+            <div className="mt-0.5 flex min-w-0 items-center gap-2.5 overflow-hidden text-secondary-label text-xs">
+              {pluginItems.map((item) => (
+                <span key={item.key} className="flex min-w-0 shrink items-center gap-1">
+                  <item.icon aria-hidden className={cn("size-3 shrink-0", item.iconClassName)} />
+                  <span className="min-w-0 truncate">{item.label}</span>
+                </span>
+              ))}
+            </div>
+          ) : null}
         </div>
       </ThreadHoverCardTrigger>
     </li>
