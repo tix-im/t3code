@@ -52,6 +52,7 @@ export function buildHomeProjectScopes(
     readonly projects: ReadonlyArray<EnvironmentProject>;
     readonly environmentId: EnvironmentId | null;
     readonly projectGroupingMode: SidebarProjectGroupingMode;
+    readonly linkedProjectGroups?: ReadonlyMap<string, string>;
   },
   resolve: MessageResolver = m,
 ): ReadonlyArray<HomeProjectScope> {
@@ -65,6 +66,7 @@ export function buildHomeProjectScopes(
       settings: {
         sidebarProjectGroupingMode: input.projectGroupingMode,
         sidebarProjectGroupingOverrides: {},
+        linkedProjectGroups: input.linkedProjectGroups,
       },
     },
     resolve,
@@ -88,6 +90,7 @@ export function resolveHomeProjectFilterScope(
   options: {
     readonly selectedProjectKey: string | null;
     readonly projectGroupingMode: SidebarProjectGroupingMode;
+    readonly linkedProjectGroups?: ReadonlyMap<string, string>;
   },
 ): HomeProjectScope | null {
   // A legacy per-environment scratch key resolves here; the stored value is only
@@ -95,6 +98,7 @@ export function resolveHomeProjectFilterScope(
   const key = resolveScratchProjectScopeKey(options.selectedProjectKey, projects, {
     sidebarProjectGroupingMode: options.projectGroupingMode,
     sidebarProjectGroupingOverrides: {},
+    linkedProjectGroups: options.linkedProjectGroups,
   });
   return pickableProjectGroups(scopes).find((scope) => scope.key === key) ?? null;
 }

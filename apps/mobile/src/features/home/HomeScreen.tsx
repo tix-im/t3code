@@ -4,6 +4,7 @@ import { useContentTopInset } from "../../components/ui/useBarInset";
 import { usePaneRole } from "../../components/ui/Pane";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { useActiveNewTask } from "../../state/active-new-task";
+import { usePluginProjectGrouping } from "../../plugins";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSizing";
 import type { ThreadMoveDestination } from "../threads/threadOrder";
@@ -198,6 +199,9 @@ export function HomeScreen(props: HomeScreenProps) {
   const gt = useGT();
   const rowLayout = useThreadRowLayout();
   const m = useMessages();
+  const linkedProjectGroups = usePluginProjectGrouping([
+    ...new Set(props.projects.map((project) => project.environmentId)),
+  ]);
   const usesNativeWorkspaceColumns = useNativeWorkspaceColumnsSupported();
   const workspace = useWorkspaceTabs();
   const [initialScrollOffset] = useState(() => workspace?.getScrollOffset("threads") ?? 0);
@@ -331,10 +335,11 @@ export function HomeScreen(props: HomeScreenProps) {
           projects,
           environmentId: selectedEnvironmentId,
           projectGroupingMode,
+          linkedProjectGroups,
         },
         m,
       ),
-    [projects, selectedEnvironmentId, projectGroupingMode, m],
+    [projects, selectedEnvironmentId, projectGroupingMode, m, linkedProjectGroups],
   );
   const hasSearchQuery = props.searchQuery.trim().length > 0;
   const projectByKey = (() => {

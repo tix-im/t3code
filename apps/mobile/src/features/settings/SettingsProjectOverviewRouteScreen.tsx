@@ -48,6 +48,7 @@ import { workspaceHasColumns } from "../layout/workspace/workspace-selection-sto
 import { DEFAULT_SETTINGS_PAGE } from "../layout/workspace/workspace-tab-navigation";
 import { readUnloadedThreadCount } from "../../state/olderSettledShelf";
 import { m } from "../../i18n/messages";
+import { PluginProjectSettings, PluginProjectImport } from "../../plugins";
 
 export function SettingsProjectOverviewRouteScreen() {
   const gt = useGT();
@@ -98,9 +99,14 @@ export function SettingsProjectOverviewRouteScreen() {
         contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
       >
         {selectedProjectKey === null ? (
-          <Text className="px-2 text-base text-foreground-muted">
-            <T>Choose a project with the filter above to manage its name, checkouts and removal.</T>
-          </Text>
+          <>
+            <Text className="px-2 text-base text-foreground-muted">
+              <T>Choose a project with the filter above to manage its name, checkouts and removal.</T>
+            </Text>
+            {selectedTargets[0] ? (
+              <PluginProjectImport environmentId={selectedTargets[0].environmentId} />
+            ) : null}
+          </>
         ) : !group || members.length === 0 ? (
           <Text className="px-2 text-base text-foreground-muted">
             <T>
@@ -401,6 +407,13 @@ function ProjectOverviewContent(props: {
           />
         </SettingsSection>
       ) : null}
+
+      <PluginProjectSettings
+        environmentId={representative.environmentId}
+        projectIds={props.members
+          .filter((member) => member.environmentId === representative.environmentId)
+          .map((member) => member.id)}
+      />
 
       <SettingsSection title={gt("Checkouts")}>
         {props.members.map((member, index) => {

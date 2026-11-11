@@ -3,6 +3,7 @@ import { useActiveNewTask } from "../../state/active-new-task";
 import { ThreadUndoNotice } from "../home/ThreadUndoNotice";
 import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSizing";
 import { pickableProjectGroups } from "@t3tools/client-runtime/state/project-grouping";
+import { usePluginProjectGrouping } from "../../plugins";
 import {
   useAppearancePreferences,
   useAndroidFloatingTabs,
@@ -135,6 +136,9 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   const insets = useSafeAreaInsets();
   const { fabClearance, fabSize } = useAndroidControlSizing();
   const projects = useProjects();
+  const linkedProjectGroups = usePluginProjectGrouping([
+    ...new Set(projects.map((project) => project.environmentId)),
+  ]);
   const threads = useAtomValue(steadyNavigationThreadShellsAtom);
   const selectedThreadKey = useSidebarRowThreadKey(props.selectedThreadKey);
   const { environments: workspaceEnvironments, state: catalogState } = useWorkspaceState();
@@ -188,10 +192,17 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
           projects,
           environmentId: options.selectedEnvironmentId,
           projectGroupingMode: options.projectGroupingMode,
+          linkedProjectGroups,
         },
         messages,
       ),
-    [projects, options.selectedEnvironmentId, options.projectGroupingMode, messages],
+    [
+      projects,
+      options.selectedEnvironmentId,
+      options.projectGroupingMode,
+      messages,
+      linkedProjectGroups,
+    ],
   );
   const projectFilterOptions = pickableProjectGroups(
     sortHomeProjectScopes({
@@ -219,7 +230,10 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
       ),
     [projectScopes],
   );
-  const selectedProjectScope = resolveHomeProjectFilterScope(projectScopes, projects, options);
+  const selectedProjectScope = resolveHomeProjectFilterScope(projectScopes, projects, {
+    ...options,
+    linkedProjectGroups,
+  });
   const threadSearch = useThreadSearch(
     searchEnvironmentIds,
     props.searchQuery,

@@ -47,12 +47,14 @@ function settingsProjectGroups(
   groupingMode: Parameters<typeof buildProjectGroups>[0]["settings"]["sidebarProjectGroupingMode"],
   resolve: MessageResolver,
   locale: string,
+  linkedProjectGroups: ReadonlyMap<string, string>,
 ) {
   let byLocale = groupsCache.get(projects);
   if (!byLocale) groupsCache.set(projects, (byLocale = new Map()));
   let byMode = byLocale.get(locale);
   if (!byMode) byLocale.set(locale, (byMode = new Map()));
   let groups = byMode.get(groupingMode);
+  if (linkedProjectGroups.size > 0) groups = undefined;
   if (!groups) {
     groups = [
       ...buildProjectGroups(
@@ -61,12 +63,13 @@ function settingsProjectGroups(
           settings: {
             sidebarProjectGroupingMode: groupingMode,
             sidebarProjectGroupingOverrides: {},
+            linkedProjectGroups,
           },
         },
         resolve,
       ),
     ].sort((left, right) => left.label.localeCompare(right.label, locale));
-    byMode.set(groupingMode, groups);
+    if (linkedProjectGroups.size === 0) byMode.set(groupingMode, groups);
   }
   return groups;
 }
@@ -134,7 +137,13 @@ export function useSettingsEnvironmentFilter() {
   const groupingMode = groupingSettings.sidebarProjectGroupingMode;
   const messages = useMessages();
   const locale = useLocale();
-  const projectGroups = settingsProjectGroups(projects, groupingMode, messages, locale);
+  const projectGroups = settingsProjectGroups(
+    projects,
+    groupingMode,
+    messages,
+    locale,
+    groupingSettings.linkedProjectGroups,
+  );
   const availableTargets = connectedSettingsTargets(environments);
   const selectedTargets = useMemo(
     () =>
