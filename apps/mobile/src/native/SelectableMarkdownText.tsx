@@ -1,3 +1,4 @@
+import { PluginMarkdown } from "../plugins";
 import { Platform } from "react-native";
 import { useState } from "react";
 import { useGT } from "gt-react-native";
@@ -35,9 +36,8 @@ export function SelectableMarkdownText(props: SelectableMarkdownTextProps) {
       : props.textStyle;
   return (
     <>
-      <MobileEnrichedMarkdownText
-        {...props}
-        textStyle={textStyle}
+      <PluginMarkdown
+        markdown={props.markdown}
         onLinkPress={
           hasCitations
             ? (href) => {
@@ -47,31 +47,39 @@ export function SelectableMarkdownText(props: SelectableMarkdownTextProps) {
               }
             : props.onLinkPress
         }
-        fileContextMenu={
-          hasCitations
-            ? (href) =>
-                parseAssistantCitationHref(href)
-                  ? {
-                      title: gt("Assistant quote"),
-                      actions: [
-                        { id: "open-quote", title: gt("Open quote") },
-                        { id: "copy-quote", title: gt("Copy quote") },
-                      ],
-                    }
-                  : props.fileContextMenu?.(href)
-            : props.fileContextMenu
-        }
-        onFileContextMenuAction={
-          hasCitations
-            ? (href, actionId) => {
-                const quote = parseAssistantCitationHref(href);
-                if (quote) {
-                  if (actionId === "open-quote") setCitation(quote);
-                  else if (actionId === "copy-quote") copyTextWithHaptic(quote.text);
-                } else props.onFileContextMenuAction?.(href, actionId);
-              }
-            : props.onFileContextMenuAction
-        }
+        renderMarkdown={(markdown, onLinkPress) => (
+          <MobileEnrichedMarkdownText
+            {...props}
+            markdown={markdown}
+            textStyle={textStyle}
+            onLinkPress={onLinkPress}
+            fileContextMenu={
+              hasCitations
+                ? (href) =>
+                    parseAssistantCitationHref(href)
+                      ? {
+                          title: gt("Assistant quote"),
+                          actions: [
+                            { id: "open-quote", title: gt("Open quote") },
+                            { id: "copy-quote", title: gt("Copy quote") },
+                          ],
+                        }
+                      : props.fileContextMenu?.(href)
+                : props.fileContextMenu
+            }
+            onFileContextMenuAction={
+              hasCitations
+                ? (href, actionId) => {
+                    const quote = parseAssistantCitationHref(href);
+                    if (quote) {
+                      if (actionId === "open-quote") setCitation(quote);
+                      else if (actionId === "copy-quote") copyTextWithHaptic(quote.text);
+                    } else props.onFileContextMenuAction?.(href, actionId);
+                  }
+                : props.onFileContextMenuAction
+            }
+          />
+        )}
       />
       {citation ? (
         <AssistantCitationSheet citation={citation} onClose={() => setCitation(null)} />
