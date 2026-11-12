@@ -145,6 +145,7 @@ Read the matching doc before changing code in that area; code review enforces th
 
 ## Taste
 
+- Add only minimal plugin entry points to T3 Code itself. All feature implementation, UI, and integration logic must live in the plugin. If a required extension point does not exist, add the smallest generic hook needed and implement the feature in the plugin. See [Plugin boundary](docs/internals/plugins.md) for the current entry points and migration status.
 - Complexity belongs at the adapter boundary. Orchestration stays pure, UI stays dumb.
 - Client mutations use `createEnvironmentRpcCommand`, declare protected methods in `CLIENT_GUARDED_RPC_SCOPES`, and gate UI with `permissionAtom` (server stays authoritative). Keep raw RPC clients inside `rpc/`.
 - Server features are Effect services using `Effect.fn("Service.operation")` with thin transport handlers; see [02_effect-services.md](docs/internals/02_effect-services.md).
