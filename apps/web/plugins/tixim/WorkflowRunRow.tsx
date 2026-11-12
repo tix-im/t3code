@@ -46,6 +46,7 @@ import {
   Tooltip,
   TooltipTrigger,
   useNowMinute,
+  namedClipboardTarget,
   writeTextToClipboard,
 } from "../../src/plugins/host";
 import { WorkflowRunLog } from "./WorkflowRunLog";
@@ -392,7 +393,7 @@ export function WorkflowRunRow({
             sideOffset={menuPosition ? 0 : 4}
           >
             <MenuItem
-              onClick={() => void writeTextToClipboard(run.hid ?? run.runId, "workflow ID")}
+              onClick={() => void writeTextToClipboard(run.hid ?? run.runId, namedClipboardTarget("workflow ID"))}
             >
               <CopyIcon />
               Copy ID

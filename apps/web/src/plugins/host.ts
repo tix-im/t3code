@@ -29,7 +29,7 @@ export {
   AlertDialogPopup,
   AlertDialogTitle,
 } from "../components/ui/alert-dialog";
-export { writeTextToClipboard } from "../hooks/useCopyToClipboard";
+export { namedClipboardTarget, writeTextToClipboard } from "../hooks/useCopyToClipboard";
 export { SidebarUtilityItem } from "../components/sidebar/SidebarUtilityItem";
 export { useEnvironmentProviders, useEnvironments } from "../state/environments";
 export { ThreadDetailsSection } from "../components/chat/ThreadDetailsSection";
