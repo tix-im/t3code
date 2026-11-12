@@ -789,6 +789,7 @@ const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
       ...(isHtml ? SPA_FRAME_HEADERS : {}),
       ...validators(fileInfo),
     };
+    if (staticRelativePath.startsWith("tix-flow/")) headers["Access-Control-Allow-Origin"] = "*";
     const etag = headers.ETag;
     const lastModified = headers["Last-Modified"];
 
@@ -822,6 +823,7 @@ const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
       const info = yield* fileSystem.stat(filePath);
       return HttpServerResponse.uint8Array(bytes, {
         headers: {
+          ...headers,
           "Cache-Control": cacheControl,
           ...(isHtml ? SPA_FRAME_HEADERS : {}),
           ...validators({ ...info, size: ByteSize.bytes(bytes.byteLength) }),
