@@ -13,6 +13,7 @@ import type {
   ServerProvider,
 } from "@t3tools/contracts";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
+import { isAcpBackedDriverKind } from "@t3tools/contracts";
 import { lazy, Suspense, useRef, useState } from "react";
 import { CopyIcon } from "lucide-react";
 
@@ -68,7 +69,7 @@ export function ProviderAuthenticationSection({
     provider.auth.status === "authenticated" ||
     (provider.auth.status === "unknown" && auth?.phase === "succeeded");
   const isDiscovering =
-    provider.driver === "acpRegistry" &&
+    isAcpBackedDriverKind(provider.driver) &&
     !active &&
     !signedIn &&
     !query.error &&
@@ -77,7 +78,7 @@ export function ProviderAuthenticationSection({
     !active &&
     !signedIn &&
     (provider.setup?.canAuthenticate === false ||
-      (provider.driver === "acpRegistry" && auth?.methods?.length === 0));
+      (isAcpBackedDriverKind(provider.driver) && auth?.methods?.length === 0));
   const usesCredentials =
     provider.driver === "antigravity" &&
     (provider.auth.type === "gemini-api-key" || provider.auth.type === "agent-platform");

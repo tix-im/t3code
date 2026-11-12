@@ -34,6 +34,14 @@ describe("thread details items", () => {
 
     const hidden = { threadDetailsItems: { servers: false }, threadDetailsUsageEnabled: false };
     expect(setThreadDetailsItem(hidden, servers, true)).toEqual({});
+
+    const workflowSection = THREAD_DETAILS_ITEMS.find((item) => item.id === "workflows")!;
+    const hiddenPlugin = {
+      threadDetailsItems: { workflows: false },
+      threadDetailsUsageEnabled: false,
+    };
+    expect(resolveThreadDetailsVisibility(hiddenPlugin).workflows).toBe(false);
+    expect(setThreadDetailsItem(hiddenPlugin, workflowSection, true)).toEqual({});
   });
 
   it("orders blocks from the saved list, keeping unknown ids out and missing ones near their default neighbor", () => {
@@ -43,6 +51,7 @@ describe("thread details items", () => {
       }),
     ).toEqual([
       "relationships",
+      "plugins",
       "tasks",
       "usage",
       "context",

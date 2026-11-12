@@ -64,6 +64,8 @@ export interface WordsHastOptions {
   /** `★ Insight ───` blocks render as insight callouts. */
   readonly insights: boolean;
   readonly extensions: MarkdownExtensions;
+  /** Applied last, in order; plugins add chat-only syntax here. */
+  readonly hastTransforms?: ReadonlyArray<(tree: Root) => void>;
 }
 
 const CODEX_DIRECTIVES = ["codex-file-citation", "codex-followup", "artifact-template"];
@@ -1297,6 +1299,7 @@ export function wordsHast(text: string, options: WordsHastOptions): Root {
   addHeadingIds(hast);
   addTextDirection(hast as never);
   groupChipPunctuation(hast as never);
+  for (const transform of options.hastTransforms ?? []) transform(hast);
   return hast;
 }
 
