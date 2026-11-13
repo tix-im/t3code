@@ -29,6 +29,7 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { toastManager } from "../ui/toast";
+import { projectPickerLabels } from "./AcpSessionManagementSection.logic";
 import { SettingsRow } from "./settingsLayout";
 
 interface AcpSessionProject {
@@ -119,6 +120,7 @@ function InstanceSessionManagement(
   const canOperate = useEnvironmentScope(props.environmentId, AuthOrchestrationOperateScope);
   const canRead = useEnvironmentScope(props.environmentId, AuthOrchestrationReadScope);
   const { projectId } = props;
+  const projectLabels = projectPickerLabels(props.projects);
   const projectGeneration = useRef(0);
   const deletionsDuringList = useRef<Set<string> | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Late continuations must not act on a replaced project scope.
@@ -450,13 +452,13 @@ function InstanceSessionManagement(
                     size="sm"
                   >
                     <SelectValue>
-                      {props.projects.find((project) => project.id === projectId)?.title}
+                      {projectId === null ? null : projectLabels.get(projectId)}
                     </SelectValue>
                   </SelectTrigger>
                   <SelectPopup>
                     {props.projects.map((project) => (
                       <SelectItem key={project.id} value={project.id}>
-                        {project.title}
+                        {projectLabels.get(project.id)}
                       </SelectItem>
                     ))}
                   </SelectPopup>
@@ -597,13 +599,13 @@ function InstanceSessionManagement(
                 size="xs"
               >
                 <SelectValue>
-                  {props.projects.find((project) => project.id === projectId)?.title}
+                  {projectId === null ? null : projectLabels.get(projectId)}
                 </SelectValue>
               </SelectTrigger>
               <SelectPopup>
                 {props.projects.map((project) => (
                   <SelectItem key={project.id} value={project.id}>
-                    {project.title}
+                    {projectLabels.get(project.id)}
                   </SelectItem>
                 ))}
               </SelectPopup>
