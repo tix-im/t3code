@@ -1,4 +1,5 @@
 import { SourceControlProviderKind } from "@t3tools/contracts";
+import { resolvePlanFollowUpSubmission } from "../../proposedPlan";
 import {
   GitCommandError,
   ProjectId,
@@ -29,6 +30,7 @@ import {
   buildResolveConflictsPrompt,
   resolveThreadPanelPullRequestAction,
   buildPullRequestCommentContext,
+  buildPullRequestReferenceContext,
   buildFixFindingHandoff,
   canDeletePullRequestBranch,
   buildFixFindingsHandoff,
@@ -1106,6 +1108,14 @@ describe("asking about a change rather than working on it", () => {
     state: "open" as const,
     isDraft: false,
   };
+
+  it.each(["", "Please consider "])("preserves PR plan feedback with prose %j", (prose) => {
+    const record = reviewCommentContextRecord(buildPullRequestReferenceContext(base));
+    const draftText = prose + formatComposerContextReference(record);
+    const submission = resolvePlanFollowUpSubmission({ draftText, planMarkdown: "# Plan" });
+    expect(submission).toEqual({ text: draftText, interactionMode: "plan" });
+    expect(record).toMatchObject({ pullRequest: base });
+  });
 
   it("puts the reader's request in the composer and the selected lines in chips", () => {
     const comment = {

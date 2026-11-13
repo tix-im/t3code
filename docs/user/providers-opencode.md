@@ -8,6 +8,7 @@ T3 Code detects your installed version automatically. OpenCode 1.x has **Limited
 
 - OpenCode 2 ships as a separate package (`@opencode/cli`, e.g. `npm install -g @opencode/cli`). T3 Code's update button upgrades your installed package without switching 1.x to 2.x.
 - Do not run 1.x and 2.x side by side on the same machine—OpenCode 2 converts the shared database on first run. Existing 1.x threads continue on 2.x.
+- **Plan mode** uses OpenCode's `plan` agent.
 
 ## Local or external server
 
