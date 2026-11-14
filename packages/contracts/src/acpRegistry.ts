@@ -270,6 +270,8 @@ export const AcpRegistryProbeModel = Schema.Struct({
   description: AcpRegistryProbeDescription,
   // The reasoning control the agent advertises for this model; null when it has none.
   reasoningEffort: Schema.optionalKey(Schema.NullOr(ProviderOptionDescriptor)),
+  // The choice's ACP `_meta`, for agent-specific model metadata.
+  meta: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
 });
 export type AcpRegistryProbeModel = typeof AcpRegistryProbeModel.Type;
 
