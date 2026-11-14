@@ -716,6 +716,7 @@ export interface AcpRegistryBackedDriverSpec<Config> {
     readonly displayName?: string | undefined;
     readonly icon?: ServerProviderIcon | undefined;
   };
+  readonly describeModel?: AcpRegistryModelDescriber;
 }
 
 export function makeAcpRegistryBackedDriver<Config>(
@@ -783,6 +784,7 @@ export function makeAcpRegistryBackedDriver<Config>(
         displayName,
         accentColor,
         icon: branding?.icon,
+        describeModel: spec.describeModel,
         continuationKey: continuationIdentity.continuationKey,
       };
       const effectiveConfig = { ...config, enabled } satisfies AcpRegistrySettings;
@@ -842,7 +844,13 @@ export function makeAcpRegistryBackedDriver<Config>(
           yield* learnedModelOptions.learn(reported.modelId, reported.options, "live");
         }
         return withAcpRegistryLearnedModelOptions(
-          applyAcpRegistryLiveConfiguration(provider, configuration, effectiveConfig.customModels),
+          applyAcpRegistryLiveConfiguration(
+            provider,
+            configuration,
+            effectiveConfig.customModels,
+            provider.models,
+            spec.describeModel,
+          ),
           yield* learnedModelOptions.get,
         );
       });
