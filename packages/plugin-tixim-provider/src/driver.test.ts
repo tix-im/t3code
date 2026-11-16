@@ -233,6 +233,7 @@ describe("Tixim driver", () => {
     const host = {
       PATH: "/bin",
       TIX_DAEMON_URL: "http://run",
+      TIX_WORKFLOW_RUN_ID: "hosting-server-run",
       TIX_DAEMON_AUTH_TOKEN: "run-token",
       TIX_SERVICE_TOKEN: "service",
       TIXIM_URL: "http://run",
