@@ -12,6 +12,8 @@ const { Children, harness } = vi.hoisted(() => ({
   },
 }));
 
+vi.mock("../../plugins", () => ({ PluginConnectionPicker: () => null }));
+
 vi.mock("react-native", () => ({
   View: Children,
   Pressable: Children,

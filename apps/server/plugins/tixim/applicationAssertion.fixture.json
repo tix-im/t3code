@@ -1,0 +1,28 @@
+{
+  "issuerPublicKey": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+  "claims": {
+    "version": 1,
+    "operation": "bootstrap",
+    "application": "t3-code",
+    "endpoint": {
+      "daemon": "daemon",
+      "owner": {
+        "kind": "workflow",
+        "run": "wf-one",
+        "view": "server"
+      },
+      "endpoint": "http"
+    },
+    "grant": "grant",
+    "caller": {
+      "uid": 10001,
+      "package": "com.t3tools.app",
+      "signingCertificates": ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
+    },
+    "access": "approval-required",
+    "nonce": "nonce",
+    "issuedAt": 100,
+    "expiresAt": 160
+  },
+  "assertion": "eyJ2ZXJzaW9uIjoxLCJvcGVyYXRpb24iOiJib290c3RyYXAiLCJhcHBsaWNhdGlvbiI6InQzLWNvZGUiLCJlbmRwb2ludCI6eyJkYWVtb24iOiJkYWVtb24iLCJvd25lciI6eyJraW5kIjoid29ya2Zsb3ciLCJydW4iOiJ3Zi1vbmUiLCJ2aWV3Ijoic2VydmVyIn0sImVuZHBvaW50IjoiaHR0cCJ9LCJncmFudCI6ImdyYW50IiwiY2FsbGVyIjp7InVpZCI6MTAwMDEsInBhY2thZ2UiOiJjb20udDN0b29scy5hcHAiLCJzaWduaW5nQ2VydGlmaWNhdGVzIjpbImFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWEiXX0sImFjY2VzcyI6ImFwcHJvdmFsLXJlcXVpcmVkIiwibm9uY2UiOiJub25jZSIsImlzc3VlZEF0IjoxMDAsImV4cGlyZXNBdCI6MTYwfQ.HxBRwjTpq4_MsEPEJK1ptA1Uqw3m0D0B5o_Vqmobwzr6sLAHMK4HJfTb4YmD5JO_ijPg1Xf152aCGOPjDMdfCQ"
+}

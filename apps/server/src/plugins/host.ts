@@ -7,3 +7,7 @@ export * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 export * as McpToolAccess from "../mcp/McpToolAccess.ts";
 export * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 export { readThread, unavailable } from "../mcp/threadAccess.ts";
+export * as SessionStore from "../auth/SessionStore.ts";
+export * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+export * as ManagedLimits from "../policy/managedLimits.ts";
+export * as ServerEnvironment from "../environment/ServerEnvironment.ts";

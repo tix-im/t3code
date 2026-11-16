@@ -19,9 +19,11 @@ import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 
 import * as EnvironmentRegistry from "../connection/registry.ts";
+import { ExternalConnections } from "../connection/externalProvider.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import { request } from "../rpc/client.ts";
 import type { ProjectFaviconCache, ProjectFaviconTarget } from "../projectFaviconCache.ts";
@@ -260,7 +262,15 @@ export function createAssetEnvironmentAtoms<R, E>(
   const execute = Effect.fn("assets.createUrl")(function* (input: AssetCreateUrlInput) {
     const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
     const result = yield* mint(supervisor.target.environmentId, input).pipe(Effect.result);
-    if (Result.isSuccess(result)) return result.success;
+    if (Result.isSuccess(result)) {
+      const external = yield* ExternalConnections;
+      const prepared = yield* SubscriptionRef.get(supervisor.prepared);
+      if (external.resolveAssetUrl && Option.isSome(prepared)) {
+        const url = new URL(result.success.relativeUrl, prepared.value.httpBaseUrl).href;
+        return { ...result.success, relativeUrl: yield* external.resolveAssetUrl(url) };
+      }
+      return result.success;
+    }
     const error = result.failure;
     const resource = input.resource;
     const local = localMediaEnvironment

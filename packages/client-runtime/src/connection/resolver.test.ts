@@ -10,10 +10,12 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 
 import * as ConnectionResolver from "./resolver.ts";
+import { ExternalConnections } from "./externalProvider.ts";
 import * as ClientCapabilities from "../platform/capabilities.ts";
 import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
 import {
   BearerConnectionCredential,
+  BearerConnectionProfile,
   type ConnectionCatalogEntry,
   SshConnectionProfile,
   type ConnectionCredential,
@@ -22,6 +24,7 @@ import {
 import * as ConnectionCredentialStore from "./credentialStore.ts";
 import {
   ConnectionTransientError,
+  BearerConnectionTarget,
   PrimaryConnectionTarget,
   SshConnectionTarget,
   type ConnectionTarget,
@@ -171,6 +174,66 @@ const makeDependencies = Effect.fn("TestConnectionResolver.makeDependencies")((o
 });
 
 describe("ConnectionResolver", () => {
+  it.effect("refuses a saved external connection when its provider is unavailable", () =>
+    Effect.gen(function* () {
+      const layerBroker = yield* makeDependencies();
+      const broker = yield* ConnectionResolver.ConnectionResolver.pipe(Effect.provide(layerBroker));
+      const target = new BearerConnectionTarget({
+        environmentId: ENVIRONMENT_ID,
+        label: "Broker",
+        connectionId: "broker",
+      });
+      const profile = new BearerConnectionProfile({
+        environmentId: target.environmentId,
+        label: target.label,
+        connectionId: target.connectionId,
+        ...ENDPOINT,
+        external: { provider: "test", reference: "approved" },
+      });
+      const result = yield* broker
+        .prepare(catalogEntry(target, Option.some(profile)))
+        .pipe(Effect.result);
+      expect(result._tag).toBe("Failure");
+      if (result._tag === "Failure") expect(result.failure.reason).toBe("unsupported");
+    }),
+  );
+
+  it.effect(
+    "authorizes an external provider token through the existing T3 authorization path",
+    () =>
+      Effect.gen(function* () {
+        const layerBroker = yield* makeDependencies();
+        const broker = yield* ConnectionResolver.ConnectionResolver.pipe(
+          Effect.provide(layerBroker),
+        );
+        const target = new BearerConnectionTarget({
+          environmentId: ENVIRONMENT_ID,
+          label: "Broker",
+          connectionId: "broker",
+        });
+        const profile = new BearerConnectionProfile({
+          environmentId: target.environmentId,
+          label: target.label,
+          connectionId: target.connectionId,
+          ...ENDPOINT,
+          external: { provider: "test", reference: "approved" },
+        });
+        const prepared = yield* broker.prepare(catalogEntry(target, Option.some(profile)));
+        expect(prepared.environmentId).toBe(ENVIRONMENT_ID);
+        expect(prepared.httpAuthorization).toEqual({ _tag: "Bearer", token: "broker-session" });
+        expect(new URL(prepared.socketUrl).searchParams.get("wsTicket")).toBe("bearer");
+      }).pipe(
+        Effect.provideService(ExternalConnections, {
+          prepare: (reference, expectedEnvironmentId) => {
+            expect(reference).toEqual({ provider: "test", reference: "approved" });
+            expect(expectedEnvironmentId).toBe(ENVIRONMENT_ID);
+            return Effect.succeed({ ...ENDPOINT, bearerToken: "broker-session" });
+          },
+          release: () => Effect.void,
+        }),
+      ),
+  );
+
   it.effect("blocks an old host during discovery before opening orchestration RPC", () =>
     Effect.gen(function* () {
       const layerBroker = yield* makeDependencies({ descriptorProtocolVersion: null });

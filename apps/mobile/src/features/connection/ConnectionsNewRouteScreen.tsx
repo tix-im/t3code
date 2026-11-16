@@ -1,5 +1,6 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { T, useGT } from "gt-react-native";
+import { PluginConnectionPicker } from "../../plugins";
 import { ListRow } from "../../components/ui/ListRow";
 import * as Dialog from "../../components/ui/Dialog";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
@@ -234,6 +235,13 @@ function PairingForm({
         }}
       >
         <View collapsable={false} className="gap-6.5">
+          <PluginConnectionPicker
+            onConnected={() => {
+              if (navigation.canGoBack())
+                leaveSettingsPage(navigation, workspaceHasColumns(), "SettingsEnvironments");
+              else navigation.dispatch(StackActions.replace("Home"));
+            }}
+          />
           <PairingScanCard
             cameraActive={cameraPermission?.granted === true && screenFocused && !scanComplete}
             onScan={handleQrScan}

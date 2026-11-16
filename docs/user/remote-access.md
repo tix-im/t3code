@@ -18,6 +18,21 @@ By default, any device signed into your T3 Connect account can connect. Turn on 
 
 Free T3 Connect accounts can link up to **3 host machines** (phones and browsers don't count). Link a paid T3 Chat account from your account menu → **T3 Chat → Link T3 Chat** to raise the limit to **10** (Pro) or **100** (Premier).
 
+## Android through Tix
+
+For a T3 server hosted by Tixim, install compatible Tix and T3 Android apps and
+pair Tix with your daemon. In T3's connection picker, choose **Connect through
+Tix**, select a server, and approve the access level shown by Tix. You can also
+open **Applications** in Tix and choose **Open in T3**. Tix connects over Iroh,
+including relay paths, without requiring a public server port or VPN.
+
+Starting a server is an explicit action in the picker. Returning to T3 reconnects
+to the selected server; closing the phone connection leaves the server running.
+Starting another workflow creates a different environment. If access is revoked
+or the server stops, T3 keeps your selection and shows the connection problem.
+Manage access in Tix to revoke a grant. When the server is offline, revocation of
+its T3 sessions remains pending until Tix can deliver it.
+
 ## Pair over a LAN or private network
 
 - **Desktop host**: Enable **Settings → Sharing & access → Network access** (restarts desktop) and create a one-time pairing link.

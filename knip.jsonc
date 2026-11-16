@@ -121,6 +121,7 @@
         "index.ts!",
         "fingerprint.config.js",
         "plugins/*.cjs",
+        "plugins/tixim/*.cjs",
         "scripts/generate-device-stream.mts",
         "src/features/devices/device-stream.browser.ts!",
         "src/features/browser/preview-stream.browser.ts!",

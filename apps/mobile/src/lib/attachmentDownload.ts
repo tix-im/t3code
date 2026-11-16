@@ -216,7 +216,11 @@ export async function downloadAttachmentForPreview(input: {
       cached.preview.dispose();
       return null;
     }
-    await File.downloadFileAsync(input.url, cached.file, { signal: input.signal });
+    if (/^(file|content):/.test(input.url)) {
+      await new File(input.url).copy(cached.file);
+    } else {
+      await File.downloadFileAsync(input.url, cached.file, { signal: input.signal });
+    }
     if (input.signal.aborted) {
       cached.preview.dispose();
       return null;

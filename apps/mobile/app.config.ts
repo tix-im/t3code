@@ -334,6 +334,7 @@ const config: ExpoConfig = {
     favicon: variant.assets.appIcon,
   },
   plugins: [
+    "./plugins/tixim/withConnectionBroker.cjs",
     "expo-asset",
     [
       "expo-font",

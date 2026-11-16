@@ -70,3 +70,23 @@ export function PluginMarkdown(props: Omit<PluginMarkdownProps, keyof PluginThre
   };
   return render(0, props.markdown, props.onLinkPress);
 }
+
+export function PluginConnectionPicker(props: { onConnected: () => void }) {
+  return installedPlugins.map(({ id, ConnectionPicker }) =>
+    ConnectionPicker ? (
+      <Suspense key={id} fallback={null}>
+        <ConnectionPicker {...props} />
+      </Suspense>
+    ) : null,
+  );
+}
+
+export function PluginConnectionEvents() {
+  return installedPlugins.map(({ id, ConnectionEvents }) =>
+    ConnectionEvents ? (
+      <Suspense key={id} fallback={null}>
+        <ConnectionEvents />
+      </Suspense>
+    ) : null,
+  );
+}
