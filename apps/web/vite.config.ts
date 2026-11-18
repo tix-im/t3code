@@ -84,6 +84,7 @@ const unitTestProject = {
   extends: true,
   test: {
     name: "unit",
+    sequence: { groupOrder: 1 },
     include: ["src/**/*.test.{ts,tsx}", "plugins/**/*.test.{ts,tsx}"],
     exclude: ["src/**/*.browser.test.{ts,tsx}", "plugins/**/*.browser.test.{ts,tsx}"],
     hookTimeout: 15_000,
@@ -138,6 +139,8 @@ const browserTestProject = {
   },
   test: {
     name: "browser",
+    // Browser transforms and compiler coverage compete for the same host resources.
+    sequence: { groupOrder: 2 },
     include: ["src/**/*.browser.test.{ts,tsx}", "plugins/**/*.browser.test.{ts,tsx}"],
     hookTimeout: 15_000,
     testTimeout: 15_000,
