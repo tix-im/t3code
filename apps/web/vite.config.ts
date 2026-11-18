@@ -86,7 +86,11 @@ const unitTestProject = {
     name: "unit",
     sequence: { groupOrder: 1 },
     include: ["src/**/*.test.{ts,tsx}", "plugins/**/*.test.{ts,tsx}"],
-    exclude: ["src/**/*.browser.test.{ts,tsx}", "plugins/**/*.browser.test.{ts,tsx}"],
+    exclude: [
+      "src/**/*.browser.test.{ts,tsx}",
+      "plugins/**/*.browser.test.{ts,tsx}",
+      "src/reactCompilerCoverage.test.ts",
+    ],
     hookTimeout: 15_000,
     testTimeout: 15_000,
     setupFiles: [
@@ -94,6 +98,17 @@ const unitTestProject = {
       "../../packages/shared/src/testing/providerEnv.ts",
       "../../packages/shared/src/testing/gitEnv.ts",
     ],
+  },
+} satisfies TestProjectInlineConfiguration;
+
+const compilerTestProject = {
+  ...unitTestProject,
+  test: {
+    ...unitTestProject.test,
+    name: "compiler",
+    include: ["src/reactCompilerCoverage.test.ts"],
+    exclude: [],
+    sequence: { groupOrder: 2 },
   },
 } satisfies TestProjectInlineConfiguration;
 
@@ -140,7 +155,7 @@ const browserTestProject = {
   test: {
     name: "browser",
     // Browser transforms and compiler coverage compete for the same host resources.
-    sequence: { groupOrder: 2 },
+    sequence: { groupOrder: 3 },
     include: ["src/**/*.browser.test.{ts,tsx}", "plugins/**/*.browser.test.{ts,tsx}"],
     hookTimeout: 15_000,
     testTimeout: 15_000,
@@ -431,7 +446,11 @@ export default defineConfig(({ command }) => {
     },
     worker: { format: "es" },
     test: {
-      projects: [defineProject(unitTestProject), defineProject(browserTestProject)],
+      projects: [
+        defineProject(unitTestProject),
+        defineProject(compilerTestProject),
+        defineProject(browserTestProject),
+      ],
     },
   };
 });
