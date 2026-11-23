@@ -1,5 +1,6 @@
 import { pluginServices, pluginStartup } from "../plugins/installed.ts";
 import { pluginEndpointTransport } from "../plugins/installed-endpoint-transport.ts";
+import { pluginRoutes } from "../plugins/installed-routes.ts";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import * as DatabaseMigrationProgress from "./persistence/DatabaseMigrationProgress.ts";
 import type { RelayManagedEndpointRuntimeConfig } from "@t3tools/contracts/relay";
@@ -941,6 +942,7 @@ const layerMakeRoutes = Layer.mergeAll(
     ServerBrowserStream.routeLayer,
     PreviewTunnel.routeLayer,
     ServerHttp.layerStaticAndDevRoute,
+    pluginRoutes,
     Ws.layer,
     speechStreamRouteLayer,
   ),

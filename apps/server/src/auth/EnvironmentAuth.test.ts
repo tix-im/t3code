@@ -1140,7 +1140,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         const sessions = yield* SessionStore.SessionStore;
         const overPeer = (id: string) => {
           const socket = {};
-          EndpointSocket.markEndpointConnection(socket, { id, bootstrapMethods: [] });
+          EndpointSocket.markEndpointConnection(socket, {
+            id,
+            bootstrapMethods: ["desktop-bootstrap"],
+          });
           return { socket };
         };
         const request = (input: {
@@ -1198,6 +1201,14 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
           serverAuth.authenticateWebSocketUpgrade(request({ url: ticketUrl }), "rpc"),
         );
         expect(tcpTicket._tag).toBe("ServerAuthInvalidCredentialError");
+
+        // Only requests over the endpoint socket are offered its bootstrap method.
+        const offered = (source?: object) =>
+          serverAuth
+            .getSessionState(request({ source }))
+            .pipe(Effect.map((state) => state.auth.bootstrapMethods));
+        expect(yield* offered(overPeer("peer:z"))).toEqual(["one-time-token", "desktop-bootstrap"]);
+        expect(yield* offered()).toEqual(["one-time-token"]);
 
         // Unbound sessions work over any transport.
         const unbound = yield* serverAuth.issueSession();

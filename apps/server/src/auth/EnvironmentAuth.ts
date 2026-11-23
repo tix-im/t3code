@@ -950,13 +950,22 @@ export const make = Effect.gen(function* () {
     );
   };
 
+  // An endpoint transport may offer its own way in, but only to requests that crossed it.
+  const descriptorFor = (request: HttpServerRequest.HttpServerRequest): ServerAuthDescriptor => {
+    const offered = transportIdentity(request)?.bootstrapMethods ?? [];
+    const added = offered.filter((method) => !descriptor.bootstrapMethods.includes(method));
+    return added.length === 0
+      ? descriptor
+      : { ...descriptor, bootstrapMethods: [...descriptor.bootstrapMethods, ...added] };
+  };
+
   const getSessionState: EnvironmentAuth["Service"]["getSessionState"] = (request) =>
     authenticateRequest(request).pipe(
       Effect.map(
         (session) =>
           ({
             authenticated: true,
-            auth: descriptor,
+            auth: descriptorFor(request),
             ...authScopeResponse(session.scopes),
             sessionMethod: session.method,
             sessionId: session.sessionId,
@@ -966,7 +975,7 @@ export const make = Effect.gen(function* () {
       Effect.catchIf(isServerAuthCredentialError, () =>
         Effect.succeed({
           authenticated: false,
-          auth: descriptor,
+          auth: descriptorFor(request),
         } satisfies AuthSessionState),
       ),
       Effect.withSpan("EnvironmentAuth.getSessionState"),
