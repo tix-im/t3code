@@ -8,7 +8,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import type * as Option from "effect/Option";
 
-import type { ConnectionAttemptError } from "../connection/model.ts";
+import { ConnectionBlockedError, type ConnectionAttemptError } from "../connection/model.ts";
 
 export interface PreparedSshEnvironment {
   readonly bootstrap: DesktopSshEnvironmentBootstrap;
@@ -95,3 +95,53 @@ export class SshEnvironmentGateway extends Context.Service<
     ) => Effect.Effect<void, ConnectionAttemptError>;
   }
 >()("@t3tools/client-runtime/platform/capabilities/SshEnvironmentGateway") {}
+
+export interface PluginConnectionRequest {
+  readonly pluginId: string;
+  readonly options: Readonly<Record<string, string>>;
+}
+
+export interface PreparedPluginEnvironment {
+  readonly httpBaseUrl: string;
+  readonly wsBaseUrl: string;
+  readonly bearerToken: string;
+}
+
+export interface PluginConnectionGatewayService {
+  /**
+   * Resolves where the environment answers now; plugin routes may move between
+   * connects. Returns `bearerToken` as given when one is passed, and otherwise
+   * obtains a new one for this client.
+   */
+  readonly prepare: (
+    input: PluginConnectionRequest & {
+      readonly bearerToken?: string;
+      readonly clientMetadata: AuthClientPresentationMetadata;
+    },
+  ) => Effect.Effect<PreparedPluginEnvironment, ConnectionAttemptError>;
+  /** Releases what `prepare` started. */
+  readonly disconnect: (
+    input: PluginConnectionRequest,
+  ) => Effect.Effect<void, ConnectionAttemptError>;
+}
+
+export const unsupportedPluginConnectionGateway = (
+  detail: (pluginId: string) => string,
+): PluginConnectionGatewayService => ({
+  prepare: (input) =>
+    Effect.fail(
+      new ConnectionBlockedError({ reason: "unsupported", detail: detail(input.pluginId) }),
+    ),
+  disconnect: () => Effect.void,
+});
+
+/** Platforms that host client plugins replace this; elsewhere plugin routes report unsupported. */
+export class PluginConnectionGateway extends Context.Reference<PluginConnectionGatewayService>(
+  "@t3tools/client-runtime/platform/capabilities/PluginConnectionGateway",
+  {
+    defaultValue: () =>
+      unsupportedPluginConnectionGateway(
+        (pluginId) => `This client cannot open ${pluginId} connections.`,
+      ),
+  },
+) {}

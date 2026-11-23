@@ -34,6 +34,7 @@ import {
   type ConnectionRegistration,
   type ConnectionRoute,
   PrimaryConnectionRegistration,
+  PluginConnectionProfile,
   RelayConnectionRegistration,
   SshConnectionProfile,
   SshConnectionRegistration,
@@ -49,6 +50,7 @@ import {
   ConnectionTransientError,
   ConnectionBlockedError,
   BearerConnectionTarget,
+  PluginConnectionTarget,
   PrimaryConnectionTarget,
   RelayConnectionTarget,
   SshConnectionTarget,
@@ -138,6 +140,21 @@ const SSH_PROFILE = new SshConnectionProfile({
   target: SSH_TARGET,
 });
 
+const PLUGIN_CONNECTION = new PluginConnectionTarget({
+  environmentId: EnvironmentId.make("environment-plugin"),
+  label: "Plugin environment",
+  pluginId: "example",
+  connectionId: "plugin-connection",
+});
+const PLUGIN_PROFILE = new PluginConnectionProfile({
+  connectionId: PLUGIN_CONNECTION.connectionId,
+  environmentId: PLUGIN_CONNECTION.environmentId,
+  label: PLUGIN_CONNECTION.label,
+  pluginId: "example",
+  title: "Example endpoint",
+  options: { endpoint: "t3" },
+});
+
 const CACHED_SNAPSHOT: OrchestrationV2ShellSnapshot = {
   ...v2ShellSnapshot,
   snapshotSequence: 1,
@@ -206,6 +223,9 @@ const makeHarness = Effect.fn("TestEnvironmentRegistry.makeHarness")(function* (
     ]),
   );
   const disconnectedSshTargets = yield* Ref.make<ReadonlyArray<DesktopSshEnvironmentTarget>>([]);
+  const disconnectedPluginRoutes = yield* Ref.make<
+    ReadonlyArray<ClientCapabilities.PluginConnectionRequest>
+  >([]);
 
   const storedDisabled = yield* Ref.make<ReadonlySet<EnvironmentId>>(
     new Set(options?.initialDisabled ?? []),
@@ -226,6 +246,7 @@ const makeHarness = Effect.fn("TestEnvironmentRegistry.makeHarness")(function* (
             return;
           case "BearerConnectionRegistration":
           case "SshConnectionRegistration":
+          case "PluginConnectionRegistration":
             yield* Ref.update(storedProfiles, (current) => {
               const next = new Map(current);
               next.set(registration.profile.connectionId, registration.profile);
@@ -255,7 +276,11 @@ const makeHarness = Effect.fn("TestEnvironmentRegistry.makeHarness")(function* (
           current.filter((target) => target.environmentId !== environmentId),
         );
         for (const target of removed) {
-          if (target._tag === "BearerConnectionTarget" || target._tag === "SshConnectionTarget") {
+          if (
+            target._tag === "BearerConnectionTarget" ||
+            target._tag === "SshConnectionTarget" ||
+            target._tag === "PluginConnectionTarget"
+          ) {
             yield* Ref.update(storedProfiles, (current) => {
               const next = new Map(current);
               next.delete(target.connectionId);
@@ -479,6 +504,11 @@ const makeHarness = Effect.fn("TestEnvironmentRegistry.makeHarness")(function* (
         Layer.succeed(ConnectionCredentialStore.ConnectionCredentialStore, credentialStore),
         Layer.succeed(TokenStore.RemoteDpopAccessTokenStore, tokenStore),
         Layer.succeed(ClientCapabilities.SshEnvironmentGateway, sshGateway),
+        Layer.succeed(ClientCapabilities.PluginConnectionGateway, {
+          prepare: () => Effect.die(new Error("Plugin preparation is not used.")),
+          disconnect: (request) =>
+            Ref.update(disconnectedPluginRoutes, (current) => [...current, request]),
+        }),
         Layer.succeed(Connectivity.Connectivity, connectivity),
         Layer.succeed(
           ConnectionWakeups.ConnectionWakeups,
@@ -505,6 +535,7 @@ const makeHarness = Effect.fn("TestEnvironmentRegistry.makeHarness")(function* (
     storedRemoteTokens,
     storedDisabled,
     disconnectedSshTargets,
+    disconnectedPluginRoutes,
     networkStatus,
     connectedRoutes,
   };
@@ -2100,34 +2131,33 @@ describe("EnvironmentRegistry", () => {
     }),
   );
 
-  it.effect("removes all owned SSH state only on explicit removal", () =>
+  it.effect.each([
+    { kind: "SSH", target: SSH_CONNECTION, profile: SSH_PROFILE },
+    { kind: "plugin", target: PLUGIN_CONNECTION, profile: PLUGIN_PROFILE },
+  ] as const)("removes all owned $kind state only on explicit removal", ({ target, profile }) =>
     Effect.gen(function* () {
       const harness = yield* makeHarness(
-        [SSH_CONNECTION],
-        [SSH_PROFILE],
-        [
-          [
-            SSH_CONNECTION.connectionId,
-            new BearerConnectionCredential({ token: "temporary-token" }),
-          ],
-        ],
+        [target],
+        [profile],
+        [[target.connectionId, new BearerConnectionCredential({ token: "temporary-token" })]],
       );
 
       yield* Effect.gen(function* () {
         const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
         yield* registry.start;
-        yield* registry.remove(SSH_CONNECTION.environmentId);
+        yield* registry.remove(target.environmentId);
 
-        expect((yield* Ref.get(harness.storedProfiles)).has(SSH_CONNECTION.connectionId)).toBe(
-          false,
+        expect((yield* Ref.get(harness.storedProfiles)).has(target.connectionId)).toBe(false);
+        expect((yield* Ref.get(harness.storedCredentials)).has(target.connectionId)).toBe(false);
+        expect((yield* Ref.get(harness.storedRemoteTokens)).has(target.environmentId)).toBe(false);
+        expect(yield* Ref.get(harness.disconnectedSshTargets)).toEqual(
+          profile._tag === "SshConnectionProfile" ? [SSH_TARGET] : [],
         );
-        expect((yield* Ref.get(harness.storedCredentials)).has(SSH_CONNECTION.connectionId)).toBe(
-          false,
+        expect(yield* Ref.get(harness.disconnectedPluginRoutes)).toEqual(
+          profile._tag === "PluginConnectionProfile"
+            ? [{ pluginId: "example", options: { endpoint: "t3" } }]
+            : [],
         );
-        expect((yield* Ref.get(harness.storedRemoteTokens)).has(SSH_CONNECTION.environmentId)).toBe(
-          false,
-        );
-        expect(yield* Ref.get(harness.disconnectedSshTargets)).toEqual([SSH_TARGET]);
       }).pipe(Effect.provide(harness.layer));
     }),
   );

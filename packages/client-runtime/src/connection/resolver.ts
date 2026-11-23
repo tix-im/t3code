@@ -23,6 +23,7 @@ import {
   BearerConnectionCredential,
   BearerConnectionProfile,
   type ConnectionCatalogEntry,
+  PluginConnectionProfile,
   SshConnectionProfile,
 } from "./catalog.ts";
 import * as ConnectionCredentialStore from "./credentialStore.ts";
@@ -39,6 +40,7 @@ import {
 import type {
   BearerConnectionTarget,
   ConnectionTarget,
+  PluginConnectionTarget,
   PreparedConnection,
   PrimaryConnectionTarget,
   RelayConnectionTarget,
@@ -75,6 +77,7 @@ export class ConnectionResolver extends Context.Service<
 
 const isBearerProfile = Schema.is(BearerConnectionProfile);
 const isSshProfile = Schema.is(SshConnectionProfile);
+const isPluginProfile = Schema.is(PluginConnectionProfile);
 const isBearerCredential = Schema.is(BearerConnectionCredential);
 
 function primarySocketUrl(
@@ -278,12 +281,78 @@ const makeSshBroker = Effect.fn("clientRuntime.connection.broker.makeSsh")(funct
   });
 });
 
+const makePluginBroker = Effect.fn("clientRuntime.connection.broker.makePlugin")(function* () {
+  const credentials = yield* ConnectionCredentialStore.ConnectionCredentialStore;
+  const gateway = yield* ClientCapabilities.PluginConnectionGateway;
+  const presentation = yield* ClientCapabilities.ClientPresentation;
+  const remote = yield* RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization;
+
+  return Effect.fn("clientRuntime.connection.broker.plugin")(function* (
+    entry: ConnectionCatalogEntry & { readonly target: PluginConnectionTarget },
+  ) {
+    const target = entry.target;
+    const profile = yield* Effect.fromOption(entry.profile, () =>
+      profileMissingError(target.connectionId),
+    );
+    if (!isPluginProfile(profile) || profile.pluginId !== target.pluginId) {
+      return yield* new ConnectionBlockedError({
+        reason: "configuration",
+        detail: `Connection profile ${target.connectionId} is not a ${target.pluginId} connection.`,
+      });
+    }
+    if (profile.environmentId !== target.environmentId) {
+      return yield* environmentMismatchError({
+        expected: target.environmentId,
+        actual: profile.environmentId,
+      });
+    }
+    const request = { pluginId: profile.pluginId, options: profile.options };
+    const authorize = Effect.fn("clientRuntime.connection.broker.plugin.authorize")(function* (
+      savedToken: string | undefined,
+    ) {
+      const prepared = yield* gateway.prepare({
+        ...request,
+        clientMetadata: presentation.metadata,
+        ...(savedToken === undefined ? {} : { bearerToken: savedToken }),
+      });
+      if (prepared.bearerToken !== savedToken) {
+        yield* credentials.put(
+          target.connectionId,
+          new BearerConnectionCredential({ token: prepared.bearerToken }),
+        );
+      }
+      return yield* remote.authorizeBearer({
+        expectedEnvironmentId: target.environmentId,
+        httpBaseUrl: prepared.httpBaseUrl,
+        wsBaseUrl: prepared.wsBaseUrl,
+        bearerToken: prepared.bearerToken,
+        connectionMethod: "direct",
+      });
+    });
+    // Reusing the saved token keeps one session per client on the host; an
+    // expired or revoked one is replaced once.
+    const saved = Option.getOrUndefined(yield* credentials.get(target.connectionId));
+    const savedToken = saved !== undefined && isBearerCredential(saved) ? saved.token : undefined;
+    const authorized = yield* authorize(savedToken).pipe(
+      Effect.catchIf(
+        (error) =>
+          savedToken !== undefined &&
+          error._tag === "ConnectionBlockedError" &&
+          error.reason === "authentication",
+        () => authorize(undefined),
+      ),
+    );
+    return { ...authorized, target } satisfies PreparedConnection;
+  });
+});
+
 /** @public */
 export const make = Effect.gen(function* () {
   const primary = yield* makePrimaryBroker();
   const bearer = yield* makeBearerBroker();
   const relay = yield* makeRelayBroker();
   const ssh = yield* makeSshBroker();
+  const plugin = yield* makePluginBroker();
   const httpClient = yield* HttpClient.HttpClient;
 
   const authorize = Effect.fn("clientRuntime.connection.broker.authorize")(function* (
@@ -306,6 +375,8 @@ export const make = Effect.gen(function* () {
           return relay(target);
         case "SshConnectionTarget":
           return ssh({ ...entry, target });
+        case "PluginConnectionTarget":
+          return plugin({ ...entry, target });
       }
     })();
     const { descriptor: authorizedDescriptor, ...prepared } = authorized;

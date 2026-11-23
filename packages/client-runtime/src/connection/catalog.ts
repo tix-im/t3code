@@ -4,6 +4,7 @@ import * as Schema from "effect/Schema";
 
 import {
   BearerConnectionTarget,
+  PluginConnectionTarget,
   PrimaryConnectionTarget,
   RelayConnectionTarget,
   SshConnectionTarget,
@@ -40,7 +41,26 @@ export class SshConnectionProfile extends Schema.TaggedClass<SshConnectionProfil
   },
 ) {}
 
-export const ConnectionProfile = Schema.Union([BearerConnectionProfile, SshConnectionProfile]);
+/** What a plugin needs to reach the environment again; `options` is opaque to the host. */
+export const PluginConnectionOptions = Schema.Record(Schema.String, Schema.String);
+export type PluginConnectionOptions = typeof PluginConnectionOptions.Type;
+
+export class PluginConnectionProfile extends Schema.TaggedClass<PluginConnectionProfile>()(
+  "PluginConnectionProfile",
+  {
+    ...ConnectionProfileBase,
+    pluginId: Schema.String,
+    /** How the route is named in settings, such as the plugin's name for the endpoint. */
+    title: Schema.String,
+    options: PluginConnectionOptions,
+  },
+) {}
+
+export const ConnectionProfile = Schema.Union([
+  BearerConnectionProfile,
+  SshConnectionProfile,
+  PluginConnectionProfile,
+]);
 export type ConnectionProfile = typeof ConnectionProfile.Type;
 
 export interface ConnectionRoute {
@@ -112,10 +132,20 @@ export class SshConnectionRegistration extends Schema.TaggedClass<SshConnectionR
   },
 ) {}
 
+export class PluginConnectionRegistration extends Schema.TaggedClass<PluginConnectionRegistration>()(
+  "PluginConnectionRegistration",
+  {
+    target: PluginConnectionTarget,
+    profile: PluginConnectionProfile,
+    credential: BearerConnectionCredential,
+  },
+) {}
+
 export const ConnectionRegistration = Schema.Union([
   RelayConnectionRegistration,
   BearerConnectionRegistration,
   SshConnectionRegistration,
+  PluginConnectionRegistration,
 ]);
 export type ConnectionRegistration = typeof ConnectionRegistration.Type;
 
@@ -144,6 +174,7 @@ export function connectionRegistrationCatalogEntry(
       };
     case "BearerConnectionRegistration":
     case "SshConnectionRegistration":
+    case "PluginConnectionRegistration":
       return {
         target: registration.target,
         profile: Option.some(registration.profile),

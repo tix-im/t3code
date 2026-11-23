@@ -15,13 +15,16 @@ import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
 import {
   BearerConnectionCredential,
   type ConnectionCatalogEntry,
+  PluginConnectionProfile,
   SshConnectionProfile,
   type ConnectionCredential,
   type ConnectionProfile,
 } from "./catalog.ts";
 import * as ConnectionCredentialStore from "./credentialStore.ts";
 import {
+  ConnectionBlockedError,
   ConnectionTransientError,
+  PluginConnectionTarget,
   PrimaryConnectionTarget,
   SshConnectionTarget,
   type ConnectionTarget,
@@ -61,6 +64,7 @@ const makeDependencies = Effect.fn("TestConnectionResolver.makeDependencies")((o
   readonly authorizeDpop?: RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization["Service"]["authorizeDpop"];
   readonly primaryBearerToken?: string;
   readonly prepareSsh?: ClientCapabilities.SshEnvironmentGateway["Service"]["prepare"];
+  readonly pluginGateway?: ClientCapabilities.PluginConnectionGatewayService;
   readonly descriptorProtocolVersion?: number | null | undefined;
 }) => {
   const profiles = new Map(
@@ -165,6 +169,9 @@ const makeDependencies = Effect.fn("TestConnectionResolver.makeDependencies")((o
     ),
     Layer.succeed(RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization, remote),
     Layer.succeed(ClientCapabilities.SshEnvironmentGateway, ssh),
+    options?.pluginGateway === undefined
+      ? Layer.empty
+      : Layer.succeed(ClientCapabilities.PluginConnectionGateway, options.pluginGateway),
   );
 
   return Effect.succeed(ConnectionResolver.layer.pipe(Layer.provide(layerDependencies)));
@@ -260,6 +267,90 @@ describe("ConnectionResolver", () => {
       expect(yield* Ref.get(offeredTokens)).toEqual(["revoked-token", "paired-token"]);
       expect(first.httpAuthorization).toMatchObject({ token: "paired-token" });
       expect(second.httpAuthorization).toMatchObject({ token: "paired-token" });
+    }),
+  );
+
+  it.effect("resolves the plugin route on each connect and replaces a token the host rejects", () =>
+    Effect.gen(function* () {
+      const offeredTokens = yield* Ref.make<ReadonlyArray<string | undefined>>([]);
+      const target = new PluginConnectionTarget({
+        environmentId: ENVIRONMENT_ID,
+        label: "Endpoint",
+        pluginId: "example",
+        connectionId: "plugin-1",
+      });
+      const profile = new PluginConnectionProfile({
+        connectionId: "plugin-1",
+        environmentId: ENVIRONMENT_ID,
+        label: "Endpoint",
+        pluginId: "example",
+        title: "Example endpoint",
+        options: { endpoint: "t3" },
+      });
+      const layerBroker = yield* makeDependencies({
+        credentials: [["plugin-1", new BearerConnectionCredential({ token: "expired-token" })]],
+        pluginGateway: {
+          // Each connect lands on a new local port, and a missing token is minted.
+          prepare: (input) =>
+            Ref.updateAndGet(offeredTokens, (tokens) => [...tokens, input.bearerToken]).pipe(
+              Effect.map((tokens) => ({
+                httpBaseUrl: `http://127.0.0.1:${4000 + tokens.length}`,
+                wsBaseUrl: `ws://127.0.0.1:${4000 + tokens.length}`,
+                bearerToken: input.bearerToken ?? "minted-token",
+              })),
+            ),
+          disconnect: () => Effect.void,
+        },
+        authorizeBearer: (input) =>
+          input.bearerToken === "expired-token"
+            ? Effect.fail(
+                new ConnectionBlockedError({ reason: "authentication", detail: "expired" }),
+              )
+            : Effect.succeed({
+                environmentId: input.expectedEnvironmentId,
+                label: "Endpoint",
+                httpBaseUrl: input.httpBaseUrl,
+                socketUrl: `${input.wsBaseUrl}/ws?wsTicket=plugin`,
+                httpAuthorization: { _tag: "Bearer" as const, token: input.bearerToken },
+              }),
+      });
+      const broker = yield* ConnectionResolver.ConnectionResolver.pipe(Effect.provide(layerBroker));
+      const entry = catalogEntry(target, Option.some(profile));
+
+      const first = yield* broker.prepare(entry);
+      const second = yield* broker.prepare(entry);
+
+      expect(yield* Ref.get(offeredTokens)).toEqual(["expired-token", undefined, "minted-token"]);
+      expect(first).toMatchObject({
+        httpBaseUrl: "http://127.0.0.1:4002",
+        httpAuthorization: { token: "minted-token" },
+      });
+      expect(second.httpBaseUrl).toBe("http://127.0.0.1:4003");
+    }),
+  );
+
+  it.effect("reports plugin routes unsupported on a platform without a plugin gateway", () =>
+    Effect.gen(function* () {
+      const layerBroker = yield* makeDependencies();
+      const broker = yield* ConnectionResolver.ConnectionResolver.pipe(Effect.provide(layerBroker));
+      const target = new PluginConnectionTarget({
+        environmentId: ENVIRONMENT_ID,
+        label: "Endpoint",
+        pluginId: "example",
+        connectionId: "plugin-1",
+      });
+      const profile = new PluginConnectionProfile({
+        connectionId: "plugin-1",
+        environmentId: ENVIRONMENT_ID,
+        label: "Endpoint",
+        pluginId: "example",
+        title: "Example endpoint",
+        options: {},
+      });
+
+      const error = yield* Effect.flip(broker.prepare(catalogEntry(target, Option.some(profile))));
+
+      expect(error).toMatchObject({ _tag: "ConnectionBlockedError", reason: "unsupported" });
     }),
   );
 

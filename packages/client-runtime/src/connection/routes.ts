@@ -15,6 +15,7 @@ import {
 import {
   BearerConnectionTarget,
   type ConnectionTarget,
+  PluginConnectionTarget,
   PrimaryConnectionTarget,
   RelayConnectionTarget,
   SshConnectionTarget,
@@ -29,7 +30,8 @@ export type ConnectionRouteKind =
   | "tailnet"
   | "vpn"
   | "public"
-  | "ssh";
+  | "ssh"
+  | "plugin";
 
 export const RELAY_ROUTE_ID = "relay";
 
@@ -41,6 +43,7 @@ export function connectionRouteId(target: ConnectionTarget): string {
       return RELAY_ROUTE_ID;
     case "BearerConnectionTarget":
     case "SshConnectionTarget":
+    case "PluginConnectionTarget":
       return target.connectionId;
   }
 }
@@ -83,6 +86,8 @@ export function targetWithLabel(target: ConnectionTarget, label: string): Connec
       return new RelayConnectionTarget({ ...target, label });
     case "SshConnectionTarget":
       return new SshConnectionTarget({ ...target, label });
+    case "PluginConnectionTarget":
+      return new PluginConnectionTarget({ ...target, label });
   }
 }
 
@@ -115,6 +120,8 @@ export function connectionRouteKind(route: ConnectionRoute): ConnectionRouteKind
       return "relay";
     case "SshConnectionTarget":
       return "ssh";
+    case "PluginConnectionTarget":
+      return "plugin";
     case "PrimaryConnectionTarget":
     case "BearerConnectionTarget": {
       const hostname = routeHostname(route);
@@ -156,6 +163,7 @@ const ROUTE_KIND_RANK: Record<ConnectionRouteKind, number> = {
   vpn: 2,
   public: 3,
   ssh: 4,
+  plugin: 4,
   relay: 5,
 };
 
@@ -202,6 +210,8 @@ function routeAddressKey(route: ConnectionRoute): string | null {
       return `bearer:${profile.httpBaseUrl.replace(/\/+$/, "")}`;
     case "SshConnectionProfile":
       return `ssh:${sshTargetKey(profile.target)}`;
+    case "PluginConnectionProfile":
+      return `plugin:${pluginConnectionKey(profile.pluginId, profile.options)}`;
     default:
       return null;
   }
@@ -231,6 +241,10 @@ export function connectionRouteLabel(route: ConnectionRoute): string {
       return profile?._tag === "SshConnectionProfile"
         ? `SSH ${profile.target.username ? `${profile.target.username}@` : ""}${profile.target.hostname}`
         : "SSH";
+    }
+    case "plugin": {
+      const profile = Option.getOrNull(route.profile);
+      return profile?._tag === "PluginConnectionProfile" ? profile.title : msg("Plugin");
     }
     case "public":
       return routeHostname(route) ?? msg("Remote link");
@@ -532,4 +546,12 @@ export function removedWithRelay(entry: ConnectionCatalogEntry): boolean {
 
 export function sshTargetKey(target: DesktopSshEnvironmentTarget): string {
   return JSON.stringify([target.alias, target.hostname, target.username, target.port]);
+}
+
+/** Stable across option key order, so one plugin endpoint is one route. */
+export function pluginConnectionKey(
+  pluginId: string,
+  options: Readonly<Record<string, string>>,
+): string {
+  return JSON.stringify([pluginId, Object.entries(options).sort(([a], [b]) => a.localeCompare(b))]);
 }
