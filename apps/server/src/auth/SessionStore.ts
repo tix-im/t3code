@@ -65,6 +65,8 @@ export interface VerifiedSession {
   readonly runtimeModeCeiling?: RuntimeMode;
   /** An MCP client that is another T3 Code environment's peer link. */
   readonly peerLink?: true;
+  /** Only requests over this endpoint transport identity may use the session. */
+  readonly transportBinding?: string;
 }
 
 export interface VerifiedWebSocketTicket extends VerifiedSession {
@@ -398,6 +400,15 @@ export const SessionCredentialError = Schema.Union([
 ]);
 export type SessionCredentialError = typeof SessionCredentialError.Type;
 
+// A transport binding lives in the session subject rather than its own column, so
+// it needs no core migration whose id could collide with upstream's.
+const TRANSPORT_SUBJECT_PREFIX = "transport:";
+const transportBoundSubject = (binding: string) => `${TRANSPORT_SUBJECT_PREFIX}${binding}`;
+const transportBindingOf = (subject: string): { readonly transportBinding?: string } =>
+  subject.startsWith(TRANSPORT_SUBJECT_PREFIX)
+    ? { transportBinding: subject.slice(TRANSPORT_SUBJECT_PREFIX.length) }
+    : {};
+
 export class SessionStore extends Context.Service<
   SessionStore,
   {
@@ -412,6 +423,7 @@ export class SessionStore extends Context.Service<
       readonly proofKeyThumbprint?: string;
       readonly runtimeModeCeiling?: RuntimeMode;
       readonly peerLink?: boolean;
+      readonly transportBinding?: string;
       readonly replaceActiveForSubjectAndMethod?: boolean;
       readonly replaceSessionId?: AuthSessionId;
       /** Keeps the session alive this long past each renewal; `ttl` then bounds only the token. */
@@ -742,7 +754,10 @@ const make = Effect.gen(function* () {
         v: 1,
         kind: "session",
         sid: sessionId,
-        sub: input?.subject ?? "browser",
+        sub:
+          input?.transportBinding !== undefined
+            ? transportBoundSubject(input.transportBinding)
+            : (input?.subject ?? "browser"),
         scopes: input?.scopes ?? AuthStandardClientScopes,
         method: input?.method ?? "browser-session-cookie",
         ...(input?.proofKeyThumbprint ? { jkt: input.proofKeyThumbprint } : {}),
@@ -931,6 +946,7 @@ const make = Effect.gen(function* () {
         ...(claims.jkt ? { proofKeyThumbprint: claims.jkt } : {}),
         ...(claims.rtc ? { runtimeModeCeiling: claims.rtc } : {}),
         ...(claims.plk === 1 ? { peerLink: true as const } : {}),
+        ...transportBindingOf(claims.sub),
       } satisfies VerifiedSession;
     },
   );
@@ -1152,6 +1168,7 @@ const make = Effect.gen(function* () {
       scopes: row.value.scopes,
       ...(claims.aud ? { audience: claims.aud } : {}),
       ...(claims.jkt ? { proofKeyThumbprint: claims.jkt } : {}),
+      ...transportBindingOf(row.value.subject),
     } satisfies VerifiedWebSocketTicket;
   });
 

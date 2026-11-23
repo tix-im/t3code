@@ -69,13 +69,18 @@ export const transportIdentity = (
 export const isEndpointConnection = (socket: NodeNet.Socket): boolean =>
   endpointConnections.has(socket);
 
+/** Records that `socket` arrived over the endpoint socket, with the identity its preamble proved. */
+export const markEndpointConnection = (socket: object, identity: TransportIdentity | null) => {
+  endpointConnections.set(socket, identity);
+};
+
 const handOver = (
   server: NodeHttp.Server,
   socket: NodeNet.Socket,
   identity: TransportIdentity | null,
   rest?: Uint8Array,
 ) => {
-  endpointConnections.set(socket, identity);
+  markEndpointConnection(socket, identity);
   if (rest !== undefined && rest.length > 0) socket.unshift(rest);
   server.emit("connection", socket);
   socket.resume();
