@@ -34,6 +34,9 @@ const ProjectSettings = lazy(() =>
 const ProjectImport = lazy(() =>
   import("./ProjectIntegration").then((module) => ({ default: module.ProjectImport })),
 );
+const TiximPeerPairing = lazy(() =>
+  import("./TiximPeerPairing").then((module) => ({ default: module.TiximPeerPairing })),
+);
 export const tiximPlugin: WebPlugin = {
   useProjectGrouping: useTiximProjectGrouping,
   ProjectSettings,
@@ -47,6 +50,7 @@ export const tiximPlugin: WebPlugin = {
     Component: ConnectionSetup,
   },
   providerSettings: { driverKind: "tixim", Component: ProviderSettings },
+  pairingMethod: { bootstrapMethod: "tixim-peer", Component: TiximPeerPairing },
   id: "tixim",
   markdown: {
     rehypePlugins: [rehypeWorkflowReferences],
