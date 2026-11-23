@@ -88,6 +88,12 @@ const tailscaleServePortFlag = Flag.Int("tailscale-serve-port").pipe(
   Flag.withDescription("HTTPS port for Tailscale Serve when --tailscale-serve is enabled."),
   Flag.optional,
 );
+const endpointSocketFlag = Flag.String("endpoint-socket").pipe(
+  Flag.withDescription(
+    "Also serve HTTP on this unix socket for a local transport daemon; keep its directory private.",
+  ),
+  Flag.optional,
+);
 const lanFlag = Flag.Boolean("lan").pipe(
   Flag.withDescription(
     "Accept connections from your local network and tailnet, not only this machine (equivalent to T3CODE_LAN).",
@@ -175,6 +181,10 @@ const EnvServerConfig = Config.all({
     Config.map(Option.getOrUndefined),
   ),
   lan: Config.Boolean("T3CODE_LAN").pipe(Config.option, Config.map(Option.getOrUndefined)),
+  endpointSocket: Config.String("T3CODE_ENDPOINT_SOCKET").pipe(
+    Config.option,
+    Config.map(Option.getOrUndefined),
+  ),
 });
 
 const DevAuthTokenConfig = Config.Redacted("T3CODE_DEV_AUTH_TOKEN").pipe(
@@ -211,6 +221,7 @@ export interface CliServerFlags {
   readonly tailscaleServeEnabled: Option.Option<boolean>;
   readonly tailscaleServePort: Option.Option<number>;
   readonly lan: Option.Option<boolean>;
+  readonly endpointSocket: Option.Option<string>;
 }
 
 export interface CliAuthLocationFlags {
@@ -246,6 +257,7 @@ export const sharedServerCommandFlags = {
   tailscaleServeEnabled: tailscaleServeFlag,
   tailscaleServePort: tailscaleServePortFlag,
   lan: lanFlag,
+  endpointSocket: endpointSocketFlag,
 } as const;
 
 const resolveOptionPrecedence = <Value>(
@@ -306,6 +318,7 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
     tailscaleServeEnabled: flags.tailscaleServeEnabled ?? Option.none(),
     tailscaleServePort: flags.tailscaleServePort ?? Option.none(),
     lan: flags.lan ?? Option.none(),
+    endpointSocket: flags.endpointSocket ?? Option.none(),
   } satisfies CliServerFlags;
   const bootstrapFd = Option.getOrUndefined(normalizedFlags.bootstrapFd) ?? env.bootstrapFd;
   const bootstrapEnvelope =
@@ -470,6 +483,12 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
     },
   );
   const logLevel = Option.getOrElse(cliLogLevel, () => env.logLevel);
+  const endpointSocketPath = Option.getOrUndefined(
+    resolveOptionPrecedence(
+      normalizedFlags.endpointSocket,
+      Option.fromUndefinedOr(env.endpointSocket),
+    ).pipe(Option.filter((value) => value.trim().length > 0)),
+  );
 
   const otel = yield* OtelEnvironment.load;
 
@@ -534,6 +553,7 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
     serverTracePath,
     host,
     ...(privateNetworkOnly ? { privateNetworkOnly } : {}),
+    ...(endpointSocketPath === undefined ? {} : { endpointSocketPath }),
     staticDir,
     devUrl,
     ...(devAuthToken === undefined ? {} : { devAuthToken }),
@@ -579,6 +599,7 @@ export const resolveCliAuthConfig = (
       tailscaleServeEnabled: Option.none(),
       tailscaleServePort: Option.none(),
       lan: Option.none(),
+      endpointSocket: Option.none(),
     },
     cliLogLevel,
     options,

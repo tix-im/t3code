@@ -97,12 +97,13 @@ const CLOSED_CONNECTION_LOG_INTERVAL_NANOS = 60_000_000_000n;
 // Untraced: the captured context would otherwise tie every later warning to a span that ended at startup.
 export const closeNonPrivateNetworkConnections = Effect.fnUntraced(function* (
   server: NodeHttp.Server,
+  isExempt: (socket: NodeNet.Socket) => boolean = () => false,
 ) {
   const runSync = Effect.runSyncWith(yield* Effect.context<never>());
   let nextLogAt: bigint | undefined;
   let closedSinceLastLog = 0;
   server.on("connection", (socket) => {
-    if (acceptsPrivateNetworkConnection(socket)) return;
+    if (isExempt(socket) || acceptsPrivateNetworkConnection(socket)) return;
     // Read before destroy: Node forgets localAddress once the handle closes.
     const addresses = { localAddress: socket.localAddress, remoteAddress: socket.remoteAddress };
     socket.destroy();
