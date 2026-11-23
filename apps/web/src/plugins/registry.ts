@@ -8,10 +8,9 @@ export function createWebPluginRegistry(plugins: readonly WebPlugin[]) {
   for (const plugin of plugins) {
     if (ids.has(plugin.id)) throw new Error(`Duplicate web plugin: ${plugin.id}`);
     ids.add(plugin.id);
-    if (plugin.connectionSetup) {
-      if (setupIds.has(plugin.connectionSetup.id))
-        throw new Error(`Duplicate connection setup: ${plugin.connectionSetup.id}`);
-      setupIds.add(plugin.connectionSetup.id);
+    for (const setup of plugin.connectionSetups ?? []) {
+      if (setupIds.has(setup.id)) throw new Error(`Duplicate connection setup: ${setup.id}`);
+      setupIds.add(setup.id);
     }
     if (plugin.providerSettings) {
       if (providerIds.has(plugin.providerSettings.driverKind))
@@ -28,7 +27,12 @@ export function createWebPluginRegistry(plugins: readonly WebPlugin[]) {
   }
   return {
     connectionSetups: plugins.flatMap((plugin) =>
-      plugin.connectionSetup ? [plugin.connectionSetup] : [],
+      (plugin.connectionSetups ?? []).map((setup) => ({ ...setup, pluginId: plugin.id })),
+    ),
+    connectionGateways: new Map(
+      plugins.flatMap((plugin) =>
+        plugin.connectionGateway ? [[plugin.id, plugin.connectionGateway] as const] : [],
+      ),
     ),
     pairingMethods: plugins.flatMap((plugin) =>
       plugin.pairingMethod ? [{ id: plugin.id, ...plugin.pairingMethod }] : [],

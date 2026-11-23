@@ -401,6 +401,29 @@ export const prepareDesktopSshEnvironment = Effect.fn("web.connectionPlatform.ss
   },
 );
 
+// Loaded on use: the plugin registry reaches back into this module through the host facade.
+const pluginConnectionGateway = (pluginId: string) =>
+  Effect.promise(() => import("../plugins")).pipe(
+    Effect.map(({ webPlugins }) => webPlugins.connectionGateways.get(pluginId)),
+  );
+
+const pluginGateway = ClientCapabilities.PluginConnectionGateway.of({
+  prepare: Effect.fn("web.connectionPlatform.plugin.prepare")(function* (input) {
+    const gateway = yield* pluginConnectionGateway(input.pluginId);
+    if (gateway === undefined) {
+      return yield* new ConnectionBlockedError({
+        reason: "unsupported",
+        detail: `The ${input.pluginId} plugin is not installed in this client.`,
+      });
+    }
+    return yield* gateway.prepare(input);
+  }),
+  disconnect: Effect.fn("web.connectionPlatform.plugin.disconnect")(function* (input) {
+    const gateway = yield* pluginConnectionGateway(input.pluginId);
+    if (gateway !== undefined) yield* gateway.disconnect(input);
+  }),
+});
+
 const ANALYTICS_DEVICE_ID_KEY = "t3code:analytics-device-id";
 
 // Lives as long as this browser profile's site data. Storage can be blocked, which only drops the id.
@@ -517,6 +540,7 @@ const layerCapabilities = Layer.effectContext(
       Context.add(ClientCapabilities.RelayDeviceIdentity, identity),
       Context.add(ClientCapabilities.ClientPresentation, presentation),
       Context.add(ClientCapabilities.SshEnvironmentGateway, ssh),
+      Context.add(ClientCapabilities.PluginConnectionGateway, pluginGateway),
     );
   }),
 );

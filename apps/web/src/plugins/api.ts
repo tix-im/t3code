@@ -8,6 +8,7 @@ import type {
   ProviderSettingsFormControl,
   ProviderSettingsFormOption,
 } from "@t3tools/contracts";
+import type { ClientCapabilities } from "@t3tools/client-runtime/platform";
 import type { ComponentType, ReactElement, ReactNode } from "react";
 import type { Root as HastRoot } from "hast";
 
@@ -69,14 +70,9 @@ export interface WebPlugin {
     projectIds: readonly string[];
   }>;
   readonly ProjectImport?: ComponentType<{ environmentId: EnvironmentId }>;
-  readonly connectionSetup?: {
-    readonly id: string;
-    readonly title: string;
-    readonly description: string;
-    readonly icon: ReactNode;
-    readonly available: (bridge: DesktopBridge | undefined) => boolean;
-    readonly Component: ComponentType<PluginConnectionSetupProps>;
-  };
+  readonly connectionSetups?: ReadonlyArray<PluginConnectionSetup>;
+  /** Resolves this plugin's saved connection routes at connect time; see `connectPlugin`. */
+  readonly connectionGateway?: ClientCapabilities.PluginConnectionGatewayService;
   /** A way to sign in from the pairing screen, shown when the server offers its bootstrap method. */
   readonly pairingMethod?: {
     readonly bootstrapMethod: string;
@@ -127,6 +123,22 @@ export interface PluginProviderSettingsProps {
   }) => ReactNode;
 }
 
+export interface PluginConnectionSetup {
+  readonly id: string;
+  readonly title: string;
+  readonly description: string;
+  readonly icon: ReactNode;
+  readonly available: (bridge: DesktopBridge | undefined) => boolean;
+  readonly Component: ComponentType<PluginConnectionSetupProps>;
+}
+
+export interface PluginConnectionInput {
+  /** Passed back to the plugin's `connectionGateway` on every connect. */
+  readonly options: Readonly<Record<string, string>>;
+  /** How the route is named in settings. */
+  readonly title: string;
+}
+
 export interface PluginConnectionSetupProps {
   readonly desktopBridge: DesktopBridge | undefined;
   readonly savedAliases: ReadonlySet<string>;
@@ -135,6 +147,10 @@ export interface PluginConnectionSetupProps {
   readonly error: string | null;
   readonly onErrorChange: (error: string | null) => void;
   readonly connectSsh: (target: DesktopSshEnvironmentTarget) => Promise<void>;
+  /** Saves a route through this plugin's `connectionGateway`. */
+  readonly connectPlugin: (input: PluginConnectionInput) => Promise<void>;
+  /** Options of this plugin's routes that are already saved. */
+  readonly savedPluginConnections: ReadonlyArray<Readonly<Record<string, string>>>;
 }
 
 export interface PluginPairingMethodProps {
