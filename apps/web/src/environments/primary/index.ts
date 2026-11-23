@@ -5,6 +5,7 @@ export {
   resolveInitialServerAuthGateState,
   stripPairingTokenFromUrl,
   submitServerAuthCredential,
+  completeServerAuthExchange,
   takePairingTokenFromUrl,
   type ServerClientSessionRecord,
   type ServerPairingLinkRecord,

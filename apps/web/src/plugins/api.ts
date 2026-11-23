@@ -77,6 +77,11 @@ export interface WebPlugin {
     readonly available: (bridge: DesktopBridge | undefined) => boolean;
     readonly Component: ComponentType<PluginConnectionSetupProps>;
   };
+  /** A way to sign in from the pairing screen, shown when the server offers its bootstrap method. */
+  readonly pairingMethod?: {
+    readonly bootstrapMethod: string;
+    readonly Component: ComponentType<PluginPairingMethodProps>;
+  };
   readonly markdown?: {
     /** Hast transforms for chat Markdown, applied after the built-in ones. */
     readonly rehypePlugins: ReadonlyArray<() => (tree: HastRoot) => void>;
@@ -130,4 +135,10 @@ export interface PluginConnectionSetupProps {
   readonly error: string | null;
   readonly onErrorChange: (error: string | null) => void;
   readonly connectSsh: (target: DesktopSshEnvironmentTarget) => Promise<void>;
+}
+
+export interface PluginPairingMethodProps {
+  readonly disabled: boolean;
+  /** Runs a request that sets the session cookie; the host shows progress and errors, then continues. */
+  readonly pair: (exchange: () => Promise<unknown>) => Promise<void>;
 }

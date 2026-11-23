@@ -30,6 +30,9 @@ export function createWebPluginRegistry(plugins: readonly WebPlugin[]) {
     connectionSetups: plugins.flatMap((plugin) =>
       plugin.connectionSetup ? [plugin.connectionSetup] : [],
     ),
+    pairingMethods: plugins.flatMap((plugin) =>
+      plugin.pairingMethod ? [{ id: plugin.id, ...plugin.pairingMethod }] : [],
+    ),
     rehypePlugins: plugins.flatMap((plugin) => plugin.markdown?.rehypePlugins ?? []),
     providerSettings: plugins.flatMap((plugin) =>
       plugin.providerSettings ? [plugin.providerSettings] : [],

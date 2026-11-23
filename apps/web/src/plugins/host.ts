@@ -48,3 +48,5 @@ export { RefreshIcon } from "../components/ui/refresh-icon";
 
 export { Alert, AlertAction, AlertDescription } from "../components/ui/alert";
 export { cn } from "../lib/utils";
+export { completeServerAuthExchange } from "../environments/primary";
+export { resolvePrimaryEnvironmentHttpUrl } from "../environments/primary/target";
