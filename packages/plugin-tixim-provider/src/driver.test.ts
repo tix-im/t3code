@@ -32,7 +32,17 @@ describe("Tixim driver", () => {
   it("serves the harness on the selected context", () => {
     expect(
       tiximCommandArgs(decodeSettings({ context: "dev-0", harness: "codex", linger: "1h" })),
-    ).toEqual(["--context", "dev-0", "acp", "serve", "--harness", "codex", "--linger", "3600"]);
+    ).toEqual([
+      "--context",
+      "dev-0",
+      "acp",
+      "serve",
+      "--harness",
+      "codex",
+      "--fixed-routing",
+      "--linger",
+      "3600",
+    ]);
   });
 
   it("passes the initial model and routing", () => {
@@ -45,10 +55,19 @@ describe("Tixim driver", () => {
           linger: "off",
         }),
       ),
-    ).toEqual(["acp", "serve", "--harness", "codex", "--model", "profile/fast", "--gateway"]);
+    ).toEqual([
+      "acp",
+      "serve",
+      "--harness",
+      "codex",
+      "--model",
+      "profile/fast",
+      "--gateway",
+      "--fixed-routing",
+    ]);
     expect(
       tiximCommandArgs(decodeSettings({ harness: "codex", routing: "native", linger: "off" })),
-    ).toEqual(["acp", "serve", "--harness", "codex", "--native"]);
+    ).toEqual(["acp", "serve", "--harness", "codex", "--native", "--fixed-routing"]);
   });
 
   it("omits linger when the worker stops with the thread and passes a workflow", () => {
@@ -56,14 +75,22 @@ describe("Tixim driver", () => {
       tiximCommandArgs(
         decodeSettings({ harness: "claude-code", linger: "off", workflow: "catalog:x/y" }),
       ),
-    ).toEqual(["acp", "serve", "--harness", "claude-code", "--workflow", "catalog:x/y"]);
+    ).toEqual([
+      "acp",
+      "serve",
+      "--harness",
+      "claude-code",
+      "--fixed-routing",
+      "--workflow",
+      "catalog:x/y",
+    ]);
   });
 
   it("runs tix as a local ACP agent and stays unconfigured without a harness", () => {
     expect(tiximAcpSettings(decodeSettings({ harness: "codex" }), {})).toMatchObject({
       source: "local",
       commandPath: "tix",
-      commandArgs: ["acp", "serve", "--harness", "codex", "--linger", "14400"],
+      commandArgs: ["acp", "serve", "--harness", "codex", "--fixed-routing", "--linger", "14400"],
     });
     expect(tiximAcpSettings(decodeSettings({}), {})).toMatchObject({
       source: "local",
@@ -98,6 +125,14 @@ describe("Tixim driver", () => {
     ).toEqual({ displayName: "Tixim Claude", icon });
     expect(tiximBranding(decodeSettings({ harness: "hermes" }))).toEqual({
       displayName: "Tixim hermes",
+      icon: undefined,
+    });
+    expect(tiximBranding(decodeSettings({ harness: "codex", routing: "gateway" }))).toEqual({
+      displayName: "Tixim codex · Gateway",
+      icon: undefined,
+    });
+    expect(tiximBranding(decodeSettings({ harness: "codex", routing: "native" }))).toEqual({
+      displayName: "Tixim codex · Native",
       icon: undefined,
     });
     expect(tiximBranding(decodeSettings({}))).toEqual({});

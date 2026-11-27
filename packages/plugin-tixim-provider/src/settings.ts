@@ -24,7 +24,7 @@ const TIXIM_LINGER_LABELS: Readonly<Record<TiximLinger, string>> = {
   "24h": "24 hours",
 };
 
-/** Where a new worker's model calls go; each thread can change it in its options. */
+/** Where this instance's model calls go; fixed per instance because T3 keeps one model list each. */
 export const TiximRouting = Schema.Literals(["default", "gateway", "native"]);
 export type TiximRouting = typeof TiximRouting.Type;
 
@@ -85,8 +85,9 @@ export const TiximSettings = makeProviderSettingsSchema(
     routing: TiximRouting.pipe(
       Schema.withDecodingDefault(Effect.succeed("default")),
       Schema.annotateKey({
-        title: "Initial routing",
-        description: "Default for new threads; each thread can switch in its options.",
+        title: "Routing",
+        description:
+          "Where this instance's model calls go. Add another Tixim instance to use the other routing.",
         providerSettingsForm: {
           control: "select",
           clearWhenEmpty: "omit",

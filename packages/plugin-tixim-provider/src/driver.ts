@@ -55,6 +55,8 @@ export function tiximCommandArgs(settings: TiximSettings): ReadonlyArray<string>
     ...(settings.model ? ["--model", settings.model] : []),
     ...(settings.routing === "gateway" ? ["--gateway"] : []),
     ...(settings.routing === "native" ? ["--native"] : []),
+    // T3 keeps one model list per instance, so a thread must not switch routing.
+    "--fixed-routing",
     ...(linger > 0 ? ["--linger", String(linger)] : []),
     ...(settings.workflow ? ["--workflow", settings.workflow] : []),
   ];
@@ -97,11 +99,17 @@ export function tiximHostEnvironment(
   return next;
 }
 
+const ROUTING_NAME_SUFFIX: Readonly<Record<TiximSettings["routing"], string>> = {
+  default: "",
+  gateway: " · Gateway",
+  native: " · Native",
+};
+
 /** "Tixim Claude" with the harness's TiX-merged icon, once a harness with an icon is picked. */
 export function tiximBranding(settings: TiximSettings) {
   if (!settings.harness) return {};
   return {
-    displayName: `Tixim ${settings.harnessLabel || settings.harness}`,
+    displayName: `Tixim ${settings.harnessLabel || settings.harness}${ROUTING_NAME_SUFFIX[settings.routing]}`,
     icon: Option.getOrUndefined(decodeIcon(settings.harnessIcon)),
   };
 }
