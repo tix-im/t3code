@@ -594,6 +594,32 @@ describe("acpRegistrySnapshotReadiness", () => {
     expect(snapshot.models[0]?.isDefault).toBe(true);
   });
 
+  it("keeps a gateway-sized model list and the running model past the cap", () => {
+    const listed = (count: number, currentModelId: string) =>
+      normalizeAcpRegistryLiveConfiguration(
+        [
+          {
+            id: "model",
+            name: "Model",
+            category: "model",
+            type: "select",
+            currentValue: currentModelId,
+            options: Array.from({ length: count }, (_, index) => ({
+              value: `model-${index}`,
+              name: `Model ${index}`,
+            })),
+          },
+        ],
+        undefined,
+        undefined,
+      ).models.map((model) => model.id);
+
+    expect(listed(700, "model-0")).toHaveLength(700);
+    const overflowing = listed(1_100, "model-1099");
+    expect(overflowing).toHaveLength(1_024);
+    expect(overflowing.at(-1)).toBe("model-1099");
+  });
+
   it("gives every hook-described model its own reasoning option after a probe", () => {
     const reasoning = (id: string) => ({
       id: "thought_level",
