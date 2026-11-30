@@ -9,6 +9,7 @@ import { useGT, useMessages } from "gt-react-native";
 
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { pickableProjectGroups } from "@t3tools/client-runtime/state/project-grouping";
+import { usePluginProjectGrouping } from "../../plugins";
 
 import { useProjects } from "../../state/entities";
 import { steadyNavigationThreadShellsAtom } from "../../state/threads";
@@ -114,6 +115,9 @@ export function HomeRouteScreen() {
     () => new Set(environments.map((environment) => environment.environmentId)),
     [environments],
   );
+  const linkedProjectGroups = usePluginProjectGrouping([
+    ...new Set(projects.map((project) => project.environmentId)),
+  ]);
   const {
     options: listOptions,
     setSelectedEnvironmentId,
@@ -127,10 +131,11 @@ export function HomeRouteScreen() {
           projects,
           environmentId: selectedEnvironmentId,
           projectGroupingMode: listOptions.projectGroupingMode,
+          linkedProjectGroups,
         },
         m,
       ),
-    [listOptions.projectGroupingMode, projects, selectedEnvironmentId, m],
+    [listOptions.projectGroupingMode, projects, selectedEnvironmentId, m, linkedProjectGroups],
   );
   const projectFilterOptions = useMemo(
     () =>
@@ -148,7 +153,10 @@ export function HomeRouteScreen() {
     [projectScopes, threads],
   );
   const selectedProjectKey =
-    resolveHomeProjectFilterScope(projectScopes, projects, listOptions)?.key ?? null;
+    resolveHomeProjectFilterScope(projectScopes, projects, {
+      ...listOptions,
+      linkedProjectGroups,
+    })?.key ?? null;
 
   if (layout.usesSplitView && !nativePrimaryColumn) {
     return (

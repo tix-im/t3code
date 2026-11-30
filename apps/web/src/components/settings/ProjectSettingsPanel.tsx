@@ -62,6 +62,7 @@ import {
   SCRATCH_PROJECT_TITLE,
   scopeProjectSettingsGroup,
 } from "./ProjectSettingsPanel.logic";
+import { webPlugins } from "../../plugins";
 import { useSettingsProjectGroups } from "./useSettingsProjectGroups";
 import { readUnloadedThreadCount } from "../../state/olderSettledShelf";
 import { settingsScopeEnvironmentLabels } from "./settingsScopeAxis";
@@ -695,6 +696,18 @@ function ProjectDetail({
         <ProjectActionsSettings />
         <ProjectRepositoriesSettings members={group.memberProjects} />
         <ProjectWorktreeLayoutSettings members={group.memberProjects} />
+        {webPlugins.projectSettings.map(({ id, Component }) => {
+          const targetEnvironmentId = filePickerProject.environmentId;
+          return (
+            <Component
+              key={id}
+              environmentId={targetEnvironmentId}
+              projectIds={group.memberProjects
+                .filter((member) => member.environmentId === targetEnvironmentId)
+                .map((member) => member.id)}
+            />
+          );
+        })}
         {checkoutChoices}
         <SettingsSection title={gt("Danger")}>
           <SettingsRow

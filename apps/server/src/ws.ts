@@ -1,3 +1,4 @@
+import { makePluginRpcHandlers, pluginRpcContext } from "../plugins/installed.ts";
 import {
   AgentToolsListError,
   GitCommandError,
@@ -1586,6 +1587,7 @@ export const layerWsRpc = (
       const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
       const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
       const acpRegistryCatalog = yield* AcpRegistrySupport.AcpRegistryCatalog;
+      const pluginRpcHandlers = yield* makePluginRpcHandlers;
       const acpRegistryRuntimeCoordinator =
         yield* AcpRegistryRuntimeCoordinator.AcpRegistryRuntimeCoordinator;
       const acpRegistrySessions = yield* AcpRegistrySessions.AcpRegistrySessions;
@@ -2502,6 +2504,7 @@ export const layerWsRpc = (
           acpRegistryCatalog
             .search(input)
             .pipe(Effect.mapError(AcpRegistrySupport.toAcpRegistryOperationError)),
+        ...pluginRpcHandlers,
         [WS_METHODS.serverPrepareAcpRegistryAgent]: (input) =>
           Effect.annotateCurrentSpan({ "acp_registry.agent_id": input.agentId }).pipe(
             Effect.andThen(
@@ -3922,6 +3925,7 @@ export const layer = Layer.unwrap(
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const sql = yield* SqlClient.SqlClient;
+    const pluginContext = yield* pluginRpcContext;
     return HttpRouter.add(
       "GET",
       "/ws",
@@ -4002,6 +4006,7 @@ export const layer = Layer.unwrap(
               Layer.provide(DefectReporter.layer),
               Layer.provide(AcpRegistrySessions.layer),
               Layer.provide(Layer.succeed(SqlClient.SqlClient, sql)),
+              Layer.provide(Layer.succeedContext(pluginContext)),
               // Installs outlive the connection that started them and lock across clients.
               Layer.provide(
                 Layer.succeed(

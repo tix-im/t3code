@@ -18,6 +18,7 @@ import type {
   ProviderOptionDescriptor,
   ProviderOptionSelection,
   RuntimeMode,
+  ServerProviderIcon,
   ServerSettings,
   ThreadId,
 } from "@t3tools/contracts";
@@ -152,6 +153,7 @@ const attemptedMigrationGenerations = new Map<EnvironmentId, number>();
 function ProviderHeader(props: {
   readonly driver: string | undefined;
   readonly iconUrl: string | undefined;
+  readonly instanceIcon: ServerProviderIcon | undefined;
   readonly label: string;
   /** A backend inside a provider's section, such as one of fx's: no icon. */
   readonly nested?: boolean;
@@ -166,7 +168,12 @@ function ProviderHeader(props: {
   const content = (
     <>
       {props.nested ? null : (
-        <ProviderIcon iconUrl={props.iconUrl} provider={props.driver} size={15} />
+        <ProviderIcon
+          iconUrl={props.iconUrl}
+          instanceIcon={props.instanceIcon}
+          provider={props.driver}
+          size={15}
+        />
       )}
       {props.detail ? (
         <View className="min-w-0 flex-1 py-1">
@@ -725,6 +732,7 @@ type ThreadSettingsProviderCatalog = {
   readonly key: string;
   readonly driver: string | undefined;
   readonly iconUrl: string | undefined;
+  readonly instanceIcon: ServerProviderIcon | undefined;
   readonly label: string;
   readonly collapsible: boolean;
   readonly collapsed: boolean;
@@ -808,6 +816,7 @@ function ThreadSettingsProviderListHeader(props: {
       collapsed={props.provider.collapsed}
       driver={props.provider.driver}
       iconUrl={props.provider.iconUrl}
+      instanceIcon={props.provider.instanceIcon}
       label={props.provider.label}
       modelCount={props.provider.modelCount}
       onToggle={onToggle}
@@ -829,6 +838,7 @@ function ThreadSettingsSubProviderListHeader(props: {
       detail={props.item.detail}
       driver={undefined}
       iconUrl={undefined}
+      instanceIcon={undefined}
       label={props.item.label}
       modelCount={props.item.modelCount}
       onToggle={onToggle}
@@ -944,6 +954,7 @@ function buildThreadSettingsCatalogItems(
       key: group.providerKey,
       driver,
       iconUrl: group.models[0]?.providerIconUrl,
+      instanceIcon: group.models[0]?.providerIcon,
       label: group.providerLabel,
       collapsible,
       collapsed,

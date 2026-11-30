@@ -107,7 +107,7 @@ vi.mock(import("../../state/entities"), async (original) => ({
 }));
 
 import { BrowserSettingsPanel } from "./IntegrationsSettings";
-import { SettingsScopeProvider } from "./SettingsScopeContext";
+import { SettingsScopeProvider } from "./SettingsScopeProvider";
 
 const [group] = buildSidebarProjectSnapshots({
   projects,

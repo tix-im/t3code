@@ -2,8 +2,10 @@ import type { ClientSettings } from "@t3tools/contracts";
 import { arrayMove } from "@dnd-kit/sortable";
 import { msg } from "gt-react";
 
+import { webPlugins } from "../../plugins";
+
 // Ids are stored in client settings, so never rename one.
-export const THREAD_DETAILS_ITEMS = [
+const CORE_THREAD_DETAILS_ITEMS = [
   { id: "environment", label: msg("Environment and worktree"), defaultVisible: true },
   { id: "openIn", label: msg("Open in editor"), defaultVisible: true },
   { id: "scripts", label: msg("Project scripts"), defaultVisible: true },
@@ -36,8 +38,25 @@ export const THREAD_DETAILS_ITEMS = [
   },
 ] as const;
 
+for (const section of webPlugins.threadDetails) {
+  if (CORE_THREAD_DETAILS_ITEMS.some((item) => item.id === section.id)) {
+    throw new Error(`Plugin section conflicts with a built-in section: ${section.id}`);
+  }
+}
+export const THREAD_DETAILS_ITEMS = [
+  ...CORE_THREAD_DETAILS_ITEMS,
+  ...webPlugins.threadDetails.map(({ id, label, defaultVisible }) => ({
+    id,
+    label,
+    defaultVisible,
+  })),
+];
+
 export type ThreadDetailsItemId = (typeof THREAD_DETAILS_ITEMS)[number]["id"];
-export type ThreadDetailsVisibility = Readonly<Record<ThreadDetailsItemId, boolean>>;
+export type ThreadDetailsVisibility = Readonly<
+  Record<(typeof CORE_THREAD_DETAILS_ITEMS)[number]["id"], boolean> &
+    Record<string, boolean | undefined>
+>;
 
 type ThreadDetailsItem = (typeof THREAD_DETAILS_ITEMS)[number];
 type ThreadDetailsItemSettings = Pick<
@@ -60,7 +79,7 @@ export function resolveThreadDetailsVisibility(
       item.id,
       settings.threadDetailsItems[item.id] ?? defaultVisible(item, settings),
     ]),
-  ) as Record<ThreadDetailsItemId, boolean>;
+  ) as ThreadDetailsVisibility;
 }
 
 /** Stores only choices that differ from the default, so a later default change reaches everyone else. */
@@ -94,6 +113,7 @@ export const THREAD_DETAILS_BLOCKS = [
   },
   { id: "automations", group: null, label: msg("Automations") },
   { id: "relationships", group: null, label: msg("Lineage and side chats") },
+  { id: "plugins", group: null, label: msg("Plugin sections") },
   { id: "tasks", group: null, label: msg("Agent tasks") },
   { id: "usage", group: null, label: msg("Usage limits") },
   { id: "context", group: null, label: msg("Context window") },

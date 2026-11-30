@@ -69,22 +69,20 @@ const onChange = (path: string) => {
   debounce ??= setTimeout(flush, 200);
 };
 
-// Watch only each workspace package's src and package.json, never its node_modules.
-const watchers = packageDirs.flatMap((dir) => {
-  const src = NodePath.join(dir, "src");
-  return [
-    NodeFS.watch(dir, (_event, name) => {
-      if (name === "package.json") onChange(NodePath.join(dir, name));
-    }),
-    ...(NodeFS.existsSync(src)
-      ? [
-          NodeFS.watch(src, { recursive: true }, (_event, name) =>
-            onChange(name ? NodePath.join(src, name) : src),
-          ),
-        ]
-      : []),
-  ];
-});
+// Watch only each workspace package's sources and package.json, never its node_modules.
+const watchers = packageDirs.flatMap((dir) => [
+  NodeFS.watch(dir, (_event, name) => {
+    if (name === "package.json") onChange(NodePath.join(dir, name));
+  }),
+  ...["src", "plugins"]
+    .map((name) => NodePath.join(dir, name))
+    .filter((sources) => NodeFS.existsSync(sources))
+    .map((sources) =>
+      NodeFS.watch(sources, { recursive: true }, (_event, name) =>
+        onChange(name ? NodePath.join(sources, name) : sources),
+      ),
+    ),
+]);
 
 const stop = (signal: NodeJS.Signals) => {
   stopping = true;

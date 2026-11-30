@@ -24,7 +24,7 @@ import { chooseAudioDestination, chooseTranscriptCleanup } from "../../speech/vo
 import { useEnvironmentScope } from "../../state/session";
 import { AppRouteModal } from "../AppRouteModal";
 import { toastManager } from "../ui/toast";
-import { SettingsScopeProvider } from "./SettingsScopeContext";
+import { SettingsScopeProvider } from "./SettingsScopeProvider";
 import { SpeechLanguageSelect } from "./SpeechLanguageSelect";
 import { VoiceSettingsPanel } from "./VoiceSettingsPanel";
 

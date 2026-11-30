@@ -101,7 +101,7 @@ vi.mock(import("../../state/entities"), async (original) => ({
 }));
 
 import { LabsSettingsPanel } from "./LabsSettingsPanel";
-import { SettingsScopeProvider } from "./SettingsScopeContext";
+import { SettingsScopeProvider } from "./SettingsScopeProvider";
 
 const [group] = buildSidebarProjectSnapshots({
   projects,

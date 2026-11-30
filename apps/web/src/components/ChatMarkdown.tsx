@@ -229,6 +229,7 @@ import { MarkdownExternalLinkContent } from "./chat/MarkdownExternalLink";
 import { MarkdownFileLink } from "./chat/MarkdownFileLink";
 import { canUseMarkdownFileShellActions } from "./chat/MarkdownFileLink.logic";
 import { handleMarkdownFragmentClick } from "./chat/markdownFragments";
+import { webPlugins } from "../plugins";
 import { hastHasText, hastPlainTextDeep, plainHastText } from "./chat/markdownHast.logic";
 import {
   extractCodeBlock,
@@ -1330,6 +1331,12 @@ const CHAT_MARKDOWN_COMPONENTS = {
       renderContextReference,
     } = use(ChatMarkdownRendererContext);
     const text = use(ChatMarkdownTextContext);
+    const pluginAnchor = webPlugins.renderMarkdownAnchor({
+      properties: node?.properties ?? {},
+      children,
+      threadRef,
+    });
+    if (pluginAnchor !== null) return pluginAnchor;
     const citation = href ? parseAssistantCitationHref(href) : null;
     const before = node?.position?.start.offset;
     const after = node?.position?.end.offset;
@@ -2025,6 +2032,8 @@ function PreviewableMarkdownFence({
   );
 }
 
+// Created once: renderers cache by options object, so the list must stay the same one.
+const PLUGIN_HAST_TRANSFORMS = webPlugins.rehypePlugins.map((plugin) => plugin());
 const markdownOptions = new WeakMap<MarkdownExtensions, Map<string, WordsHastOptions>>();
 
 /** One options object per configuration, so equal messages share a renderer and its cache. */
@@ -2036,7 +2045,9 @@ function wordsOptions(
   if (!byFlags) markdownOptions.set(extensions, (byFlags = new Map()));
   const key = `${+flags.math}${+flags.breaks}${+flags.escapeHtml}${+flags.insights}`;
   let options = byFlags.get(key);
-  if (!options) byFlags.set(key, (options = { ...flags, extensions }));
+  if (!options) {
+    byFlags.set(key, (options = { ...flags, extensions, hastTransforms: PLUGIN_HAST_TRANSFORMS }));
+  }
   return options;
 }
 

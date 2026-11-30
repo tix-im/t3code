@@ -686,6 +686,11 @@ const SPA_FRAME_HEADERS = {
   "X-Frame-Options": "DENY",
 };
 
+const TIX_FLOW_FRAME_HEADERS = {
+  "Content-Security-Policy": "frame-ancestors 'self'",
+  "X-Frame-Options": "SAMEORIGIN",
+};
+
 const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
   function* (immutableBuildAssets: ReadonlySet<string>) {
     const request = yield* HttpServerRequest.HttpServerRequest;
@@ -789,6 +794,11 @@ const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
       ...(isHtml ? SPA_FRAME_HEADERS : {}),
       ...validators(fileInfo),
     };
+    if (staticRelativePath.startsWith("tix-flow/")) {
+      headers["Access-Control-Allow-Origin"] = "*";
+      // T3's own pages embed Tix Flow in an iframe; other sites still may not frame it.
+      if (isHtml) Object.assign(headers, TIX_FLOW_FRAME_HEADERS);
+    }
     const etag = headers.ETag;
     const lastModified = headers["Last-Modified"];
 
@@ -822,6 +832,7 @@ const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
       const info = yield* fileSystem.stat(filePath);
       return HttpServerResponse.uint8Array(bytes, {
         headers: {
+          ...headers,
           "Cache-Control": cacheControl,
           ...(isHtml ? SPA_FRAME_HEADERS : {}),
           ...validators({ ...info, size: ByteSize.bytes(bytes.byteLength) }),
