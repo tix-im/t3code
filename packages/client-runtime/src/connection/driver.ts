@@ -19,6 +19,7 @@ import type {
 import { ConnectionTransientError } from "./model.ts";
 import { isHostCredentialRefusal } from "./errors.ts";
 import * as ConnectionResolver from "./resolver.ts";
+import { ExternalConnections } from "./externalProvider.ts";
 import {
   connectionRouteId,
   connectionRoutes,
@@ -256,6 +257,12 @@ export const make = Effect.gen(function* () {
       entry,
       (route) => checkRoute(entry, route),
       Effect.fnUntraced(function* (route) {
+        const profile = Option.getOrNull(route.profile);
+        if (profile?._tag === "BearerConnectionProfile" && profile.external !== undefined) {
+          const provider = yield* ExternalConnections;
+          const reference = profile.external;
+          yield* Effect.addFinalizer(() => provider.release(reference));
+        }
         yield* reportProgress({ stage: "preparing" });
         const prepared = yield* resolver.prepare(routeEntry(entry, route));
         yield* reportProgress({ stage: "opening", prepared });

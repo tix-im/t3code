@@ -78,7 +78,7 @@ vi.mock("expo-image", () => ({
     return <img alt="" />;
   },
 }));
-vi.mock("expo/fetch", () => ({ fetch: vi.fn() }));
+vi.mock("../../lib/connectionFetch", () => ({ fetch: vi.fn() }));
 vi.mock("react-native-svg", () => ({ parse: vi.fn(), SvgAst: () => null }));
 vi.mock("@t3tools/client-runtime/state/assets", () => ({ MISSING_FILE_ACCESS_MESSAGE: "" }));
 vi.mock("../../components/ui/AppActivityIndicator", () => ({ AppActivityIndicator: () => null }));
@@ -95,7 +95,7 @@ vi.mock("../../state/assets", () => ({ useAssetUrlState: vi.fn() }));
 import { RegistryContext } from "@effect/atom-react";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { AtomRegistry } from "effect/reactivity";
-import { fetch } from "expo/fetch";
+import { fetch } from "../../lib/connectionFetch";
 import { parse } from "react-native-svg";
 
 import { FilePreviewGallery } from "../../components/ui/FilePreviewGallery";

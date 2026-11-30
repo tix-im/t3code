@@ -27,6 +27,7 @@ import {
   SshConnectionProfile,
 } from "./catalog.ts";
 import * as ConnectionCredentialStore from "./credentialStore.ts";
+import { ExternalConnections } from "./externalProvider.ts";
 import {
   credentialMissingError,
   environmentMismatchError,
@@ -130,6 +131,7 @@ const makePrimaryBroker = Effect.fn("clientRuntime.connection.broker.makePrimary
 const makeBearerBroker = Effect.fn("clientRuntime.connection.broker.makeBearer")(function* () {
   const credentials = yield* ConnectionCredentialStore.ConnectionCredentialStore;
   const remote = yield* RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization;
+  const external = yield* ExternalConnections;
 
   return Effect.fn("clientRuntime.connection.broker.bearer")(function* (
     entry: ConnectionCatalogEntry & { readonly target: BearerConnectionTarget },
@@ -153,6 +155,15 @@ const makeBearerBroker = Effect.fn("clientRuntime.connection.broker.makeBearer")
         expected: target.environmentId,
         actual: profile.environmentId,
       });
+    }
+    if (profile.external !== undefined) {
+      const prepared = yield* external.prepare(profile.external, target.environmentId);
+      const authorized = yield* remote.authorizeBearer({
+        ...prepared,
+        expectedEnvironmentId: target.environmentId,
+        connectionMethod: "direct",
+      });
+      return { ...authorized, target } satisfies PreparedConnection;
     }
     if (profile.authorization === "t3-connect") {
       const authorized = yield* remote.authorizeDpop({

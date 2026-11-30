@@ -49,7 +49,16 @@ export function connectionRouteId(target: ConnectionTarget): string {
 }
 
 export function connectionRoutes(entry: ConnectionCatalogEntry): ReadonlyArray<ConnectionRoute> {
-  return [{ target: entry.target, profile: entry.profile }, ...(entry.alternateRoutes ?? [])];
+  const routes = [
+    { target: entry.target, profile: entry.profile },
+    ...(entry.alternateRoutes ?? []),
+  ];
+  const external = routes.find((route) => {
+    const profile = Option.getOrNull(route.profile);
+    return profile?._tag === "BearerConnectionProfile" && profile.external !== undefined;
+  });
+  // An externally approved route must never fall back to an independently learned address.
+  return external === undefined ? routes : [external];
 }
 
 export function entryWithRoutes(

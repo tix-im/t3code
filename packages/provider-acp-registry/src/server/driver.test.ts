@@ -1419,10 +1419,14 @@ it.layer(driverLayer, { excludeTestServices: true })("AcpRegistryDriver", (it) =
       );
       yield* instance.snapshot.refresh;
       yield* Fiber.join(probed);
-      const learned = yield* waitFor("model-a:effort,model-b:effort").pipe(
+      const modelBLearned = yield* waitFor("model-a:,model-b:effort").pipe(
         Effect.forkScoped({ startImmediately: true }),
       );
       yield* coordinator.publishLiveConfiguration(identity.instanceId, session("model-b"));
+      yield* Fiber.join(modelBLearned);
+      const learned = yield* waitFor("model-a:effort,model-b:effort").pipe(
+        Effect.forkScoped({ startImmediately: true }),
+      );
       yield* coordinator.publishLiveConfiguration(identity.instanceId, session("model-a"));
       yield* Fiber.join(learned);
 

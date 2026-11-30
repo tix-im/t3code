@@ -1,4 +1,4 @@
-import { pluginServices, pluginStartup } from "../plugins/installed.ts";
+import { pluginServices, pluginStartup, pluginHttpRoutes } from "../plugins/installed.ts";
 import { pluginEndpointTransport } from "../plugins/installed-endpoint-transport.ts";
 import { pluginRoutes } from "../plugins/installed-routes.ts";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
@@ -927,6 +927,7 @@ const layerCommandReadiness = HttpRouter.middleware(
 
 const layerMakeRoutes = Layer.mergeAll(
   pluginStartup,
+  pluginHttpRoutes,
   Layer.mergeAll(
     HttpApiBuilder.layer(EnvironmentHttpApi).pipe(
       Layer.provide(AuthHttp.layer),

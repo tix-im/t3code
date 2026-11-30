@@ -8,6 +8,8 @@ export interface PluginThreadProps {
 
 export interface NativePlugin {
   readonly id: string;
+  readonly ConnectionEvents?: ComponentType;
+  readonly ConnectionPicker?: ComponentType<{ onConnected: () => void }>;
   readonly Markdown?: ComponentType<PluginMarkdownProps>;
   readonly ThreadHeader?: ComponentType<PluginThreadProps>;
   readonly ProjectSettings?: ComponentType<{

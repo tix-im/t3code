@@ -11,6 +11,7 @@ import { pullRequestRoutingConnectionKey } from "./pullRequestRoutingPermissions
 import { BearerConnectionTarget, RelayConnectionTarget } from "./model.ts";
 import {
   connectionRouteId,
+  connectionRoutes,
   connectionRouteKind,
   connectionRouteLabel,
   credentialConnectionId,
@@ -66,6 +67,28 @@ function learned(id: string, httpBaseUrl: string): ConnectionRoute {
 }
 
 describe("connection routes", () => {
+  it("keeps externally approved endpoints exclusive even when other addresses were learned", () => {
+    const base = direct("broker", "https://broker.invalid");
+    const profile = Option.getOrThrow(base.profile) as BearerConnectionProfile;
+    const external = {
+      target: base.target,
+      profile: Option.some(
+        new BearerConnectionProfile({
+          ...profile,
+          external: { provider: "test-broker", reference: "approved-endpoint" },
+        }),
+      ),
+    };
+    for (const routes of [
+      [external, LAN, RELAY],
+      [LAN, external, RELAY],
+    ]) {
+      const entry = entryWithRoutes({ ...external, enabled: true }, routes);
+      expect(connectionRoutes(entry)).toEqual([external]);
+      expect(usableRoutes(entry)).toEqual([external]);
+    }
+  });
+
   it("classifies direct routes by address", () => {
     expect(connectionRouteKind(LAN)).toBe("lan");
     // Tailscale, Cloudflare WARP and Mesh, and other VPNs share 100.64.0.0/10.

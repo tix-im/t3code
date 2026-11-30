@@ -1,0 +1,21 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'org.tixim.broker.reactnative'
+version = '1.0.0'
+
+android {
+  namespace 'expo.modules.tixconnectionbroker'
+  defaultConfig { minSdkVersion 24 }
+}
+
+// The SDK is built and published by Tixim; clients never bundle an Iroh runtime.
+repositories {
+  def repository = System.getenv('TIX_BROKER_MAVEN_REPOSITORY')
+  if (repository) maven { url = uri(repository) }
+}
+dependencies {
+  implementation 'org.tixim:android-broker-sdk:1.0.0'
+}

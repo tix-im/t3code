@@ -103,6 +103,8 @@ catalog:
   unified: 11.0.5
 
 overrides:
+  # The Cloudflare preset requires exactly rc.24; the runtime's range also admits rc.25.
+  "@alchemy.run/cloudflare-runtime>unenv": 2.0.0-rc.24
   # Pin every patched package, including transitive dependencies, so lockfile-free
   # release installs cannot drift past the patch. Update these with patchedDependencies.
   react-native-image-viewing: 0.2.2

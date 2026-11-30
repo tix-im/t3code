@@ -13,3 +13,4 @@ export * as ManagedLimits from "../policy/managedLimits.ts";
 export { transportIdentity } from "../endpointSocket.ts";
 export type { EndpointPreamble, EndpointTransport } from "../endpointSocket.ts";
 export { deriveAuthClientMetadata } from "../auth/utils.ts";
+export * as ServerEnvironment from "../environment/ServerEnvironment.ts";

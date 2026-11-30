@@ -20,6 +20,15 @@
       });
 
       devShells = forAllSystems (pkgs: {
+        android = import ./nix/android.nix {
+          pkgs = import nixpkgs {
+            system = pkgs.stdenv.hostPlatform.system;
+            config = {
+              allowUnfree = true;
+              android_sdk.accept_license = true;
+            };
+          };
+        };
         default = pkgs.mkShell {
           packages = [
             pkgs.nodejs_26
