@@ -57,6 +57,7 @@ import {
   PEER_LINK_PAIRING_SUBJECT_PREFIX,
 } from "../persistence/AuthPairingLinks.ts";
 import { requestUrl } from "../requestUrl.ts";
+import { transportIdentity } from "../endpointSocket.ts";
 
 const DEFAULT_SESSION_SUBJECT = "cli-issued-session";
 export const INTERNAL_ADMINISTRATIVE_BOOTSTRAP_SUBJECT = "administrative-bootstrap";
@@ -734,6 +735,20 @@ const toSessionVerificationError = (cause: SessionStore.SessionCredentialError) 
     ? new ServerAuthInvalidCredentialError({ cause })
     : new ServerAuthSessionCredentialValidationError({ cause });
 
+// A session minted for one endpoint peer is unusable over TCP or by another peer, tickets included.
+const requireBoundTransport = <S extends { readonly transportBinding?: string }>(
+  session: S,
+  request: HttpServerRequest.HttpServerRequest,
+) =>
+  session.transportBinding === undefined ||
+  transportIdentity(request)?.id === session.transportBinding
+    ? Effect.succeed(session)
+    : Effect.fail(
+        new ServerAuthInvalidCredentialError({
+          diagnostic: "This session is bound to another connection transport.",
+        }),
+      );
+
 const mapSessionVerificationErrors = <A, R>(
   effect: Effect.Effect<A, SessionStore.SessionCredentialError, R>,
 ): Effect.Effect<A, ServerAuthInvalidCredentialError | ServerAuthInternalError, R> =>
@@ -832,6 +847,7 @@ export const make = Effect.gen(function* () {
 
   const authenticateToken = (
     token: string,
+    request: HttpServerRequest.HttpServerRequest,
   ): Effect.Effect<
     AuthenticatedSession,
     ServerAuthInvalidCredentialError | ServerAuthInternalError
@@ -848,6 +864,7 @@ export const make = Effect.gen(function* () {
       ),
       mapSessionVerificationErrors,
       Effect.flatMap(rejectMcpClientAudience),
+      Effect.flatMap((session) => requireBoundTransport(session, request)),
       Effect.map((session) => ({
         sessionId: session.sessionId,
         subject: session.subject,
@@ -899,7 +916,7 @@ export const make = Effect.gen(function* () {
         }),
       );
     }
-    return authenticateToken(credential.token).pipe(
+    return authenticateToken(credential.token, request).pipe(
       Effect.flatMap((session) => {
         if (session.proofKeyThumbprint) {
           if (!dpopToken || dpopToken !== credential.token) {
@@ -933,13 +950,22 @@ export const make = Effect.gen(function* () {
     );
   };
 
+  // An endpoint transport may offer its own way in, but only to requests that crossed it.
+  const descriptorFor = (request: HttpServerRequest.HttpServerRequest): ServerAuthDescriptor => {
+    const offered = transportIdentity(request)?.bootstrapMethods ?? [];
+    const added = offered.filter((method) => !descriptor.bootstrapMethods.includes(method));
+    return added.length === 0
+      ? descriptor
+      : { ...descriptor, bootstrapMethods: [...descriptor.bootstrapMethods, ...added] };
+  };
+
   const getSessionState: EnvironmentAuth["Service"]["getSessionState"] = (request) =>
     authenticateRequest(request).pipe(
       Effect.map(
         (session) =>
           ({
             authenticated: true,
-            auth: descriptor,
+            auth: descriptorFor(request),
             ...authScopeResponse(session.scopes),
             sessionMethod: session.method,
             sessionId: session.sessionId,
@@ -949,7 +975,7 @@ export const make = Effect.gen(function* () {
       Effect.catchIf(isServerAuthCredentialError, () =>
         Effect.succeed({
           authenticated: false,
-          auth: descriptor,
+          auth: descriptorFor(request),
         } satisfies AuthSessionState),
       ),
       Effect.withSpan("EnvironmentAuth.getSessionState"),
@@ -1590,9 +1616,11 @@ export const make = Effect.gen(function* () {
         ).pipe(Effect.orDie);
         const websocketTicket = query.wsTicket && Redacted.value(query.wsTicket);
         if (websocketTicket && websocketTicket.trim().length > 0) {
-          const session = yield* sessions
-            .verifyWebSocketToken(websocketTicket)
-            .pipe(mapSessionVerificationErrors, Effect.flatMap(rejectMcpClientAudience));
+          const session = yield* sessions.verifyWebSocketToken(websocketTicket).pipe(
+            mapSessionVerificationErrors,
+            Effect.flatMap(rejectMcpClientAudience),
+            Effect.flatMap((session) => requireBoundTransport(session, request)),
+          );
           if (session.audience !== undefined && session.audience !== use) {
             return yield* new ServerAuthInvalidCredentialError({
               diagnostic: `WebSocket ticket was issued for the ${session.audience} route.`,

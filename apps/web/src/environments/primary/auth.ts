@@ -351,8 +351,13 @@ export async function submitServerAuthCredential(credential: string): Promise<vo
     });
   }
 
+  await completeServerAuthExchange(() => exchangeBootstrapCredential(trimmedCredential));
+}
+
+/** Runs a request that sets this browser's session cookie, then waits until the session is live. */
+export async function completeServerAuthExchange(exchange: () => Promise<unknown>): Promise<void> {
   resolvedAuthenticatedGateState = null;
-  await exchangeBootstrapCredential(trimmedCredential);
+  await exchange();
   await waitForAuthenticatedSessionAfterBootstrap();
   resolvedAuthenticatedGateState = { status: "authenticated" };
   bootstrapPromise = null;

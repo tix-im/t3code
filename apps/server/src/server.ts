@@ -1,4 +1,6 @@
 import { pluginServices, pluginStartup } from "../plugins/installed.ts";
+import { pluginEndpointTransport } from "../plugins/installed-endpoint-transport.ts";
+import { pluginRoutes } from "../plugins/installed-routes.ts";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import * as DatabaseMigrationProgress from "./persistence/DatabaseMigrationProgress.ts";
 import type { RelayManagedEndpointRuntimeConfig } from "@t3tools/contracts/relay";
@@ -250,6 +252,7 @@ import * as ProjectionMaintenance from "./orchestration-v2/ProjectionMaintenance
 import * as ProjectionStoreV2 from "./orchestration-v2/ProjectionStore.ts";
 import { makePersistedServerRuntimeState } from "./serverRuntimeState.ts";
 import { closeNonPrivateNetworkConnections, loopbackUrlHostForAddress } from "./startupAccess.ts";
+import * as EndpointSocket from "./endpointSocket.ts";
 import * as OrchestrationHttp from "./orchestration-v2/http.ts";
 import * as ProjectHttp from "./project/http.ts";
 import * as NetService from "@t3tools/shared/Net";
@@ -396,28 +399,36 @@ const layerHttpServer = Layer.unwrap(
     });
     yield* ManagedLimits.closeTailscaleServeTo(policy, { host: bindHost, port: config.port });
     const runSync = Effect.runSyncWith(yield* Effect.context<never>());
-    return NodeHttpServer.layer(
-      () => {
-        const server = rejectRequestsUntilServing(
-          keepIdleConnections(guardHttpResponseWriteErrors(NodeHttp.createServer())),
-          () => Ref.getUnsafe(migrationProgress.current),
-        );
-        if (config.privateNetworkOnly) {
-          runSync(closeNonPrivateNetworkConnections(server));
-        }
-        return server;
-      },
-      {
-        host: bindHost,
-        port: config.port,
-        gracefulShutdownTimeout: HTTP_PREEMPTIVE_SHUTDOWN_GRACE_MS,
-        // Context takeover stays enabled (ws default) so the compression
-        // window is shared across frames — that also makes small frames cheap
-        // to compress, so no size threshold is set (ws only honors
-        // `threshold` when context takeover is disabled).
-        websocket: { perMessageDeflate: true },
-      },
-    ).pipe(Layer.merge(layerSpawner));
+    const server = rejectRequestsUntilServing(
+      keepIdleConnections(guardHttpResponseWriteErrors(NodeHttp.createServer())),
+      () => Ref.getUnsafe(migrationProgress.current),
+    );
+    if (config.privateNetworkOnly) {
+      // Endpoint connections are local by construction, so the guard skips them.
+      runSync(closeNonPrivateNetworkConnections(server, EndpointSocket.isEndpointConnection));
+    }
+    const endpointSocketPath =
+      config.endpointSocketPath ?? pluginEndpointTransport?.defaultSocketPath;
+    const layerEndpointSocket =
+      endpointSocketPath === undefined
+        ? Layer.empty
+        : Layer.effectDiscard(
+            EndpointSocket.serveEndpointSocket(server, {
+              path: endpointSocketPath,
+              transport: pluginEndpointTransport,
+            }),
+          );
+    const layerNodeHttpServer = NodeHttpServer.layer(() => server, {
+      host: bindHost,
+      port: config.port,
+      gracefulShutdownTimeout: HTTP_PREEMPTIVE_SHUTDOWN_GRACE_MS,
+      // Context takeover stays enabled (ws default) so the compression
+      // window is shared across frames — that also makes small frames cheap
+      // to compress, so no size threshold is set (ws only honors
+      // `threshold` when context takeover is disabled).
+      websocket: { perMessageDeflate: true },
+    });
+    return Layer.mergeAll(layerNodeHttpServer, layerEndpointSocket, layerSpawner);
   }),
 ).pipe(
   Layer.provide(ManagedPolicy.layer),
@@ -941,6 +952,7 @@ const layerMakeRoutes = Layer.mergeAll(
     ServerBrowserStream.routeLayer,
     PreviewTunnel.routeLayer,
     ServerHttp.layerStaticAndDevRoute,
+    pluginRoutes,
     Ws.layer,
     speechStreamRouteLayer,
   ),
@@ -1148,7 +1160,9 @@ const layerMakeServer = Layer.unwrap(
                     Effect.orElseSucceed(() => false),
                     Effect.flatMap((ours) =>
                       ours
-                        ? disableTailscaleServe({ servePort: configured.servePort }).pipe(
+                        ? disableTailscaleServe({
+                            servePort: configured.servePort,
+                          }).pipe(
                             Effect.tap(() =>
                               Effect.logInfo("Tailscale Serve disabled", {
                                 servePort: configured.servePort,
@@ -1376,7 +1390,10 @@ const layerMakeServer = Layer.unwrap(
             if (registration.status === "unavailable" && !startedConfirmed) {
               yield* startStoredManagedTunnel;
             }
-            const startupAction = managedTunnelStartupAction({ wantsCliLink, registration });
+            const startupAction = managedTunnelStartupAction({
+              wantsCliLink,
+              registration,
+            });
             if (startupAction.action === "request_recovery") {
               yield* endpointRuntime.requestRecovery(startupAction.config);
             }

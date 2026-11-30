@@ -13,6 +13,7 @@ import * as Redacted from "effect/Redacted";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
+import * as EndpointSocket from "../endpointSocket.ts";
 import { makeDpopKey } from "./dpop.testkit.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -1131,6 +1132,94 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
       }).pipe(
         Effect.provide(layerEnvironmentAuth({ desktopBootstrapToken: "desktop-bootstrap-token" })),
       ),
+    );
+
+    it.effect("accepts a transport-bound session only over the endpoint peer it names", () =>
+      Effect.gen(function* () {
+        const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+        const sessions = yield* SessionStore.SessionStore;
+        const overPeer = (id: string) => {
+          const socket = {};
+          EndpointSocket.markEndpointConnection(socket, {
+            id,
+            bootstrapMethods: ["desktop-bootstrap"],
+          });
+          return { socket };
+        };
+        const request = (input: {
+          readonly authorization?: string;
+          readonly url?: string;
+          readonly source?: object | undefined;
+        }) =>
+          ({
+            method: "GET",
+            url: input.url ?? "/ws",
+            cookies: {},
+            headers: {
+              host: "127.0.0.1:4100",
+              ...(input.authorization ? { authorization: input.authorization } : {}),
+            },
+            source: input.source,
+          }) as never;
+        const bound = yield* sessions.issue({
+          method: "bearer-access-token",
+          subject: "peer-a",
+          transportBinding: "peer:a",
+        });
+        const bearer = `Bearer ${bound.token}`;
+
+        const viaPeer = yield* serverAuth.authenticateHttpRequest(
+          request({ authorization: bearer, source: overPeer("peer:a") }),
+        );
+        expect(viaPeer.sessionId).toBe(bound.sessionId);
+        for (const source of [undefined, overPeer("peer:b"), { socket: {} }]) {
+          const rejected = yield* Effect.flip(
+            serverAuth.authenticateHttpRequest(request({ authorization: bearer, source })),
+          );
+          expect(rejected._tag).toBe("ServerAuthInvalidCredentialError");
+          const upgrade = yield* Effect.flip(
+            serverAuth.authenticateWebSocketUpgrade(
+              request({ authorization: bearer, source }),
+              "rpc",
+            ),
+          );
+          expect(upgrade._tag).toBe("ServerAuthInvalidCredentialError");
+        }
+
+        // A ticket minted over the peer cannot be redeemed over another transport.
+        const ticket = Redacted.value(
+          (yield* serverAuth.issueWebSocketTicket(viaPeer, { use: "rpc" })).ticket,
+        );
+        const ticketUrl = `/ws?wsTicket=${ticket}`;
+        expect(
+          (yield* serverAuth.authenticateWebSocketUpgrade(
+            request({ url: ticketUrl, source: overPeer("peer:a") }),
+            "rpc",
+          )).sessionId,
+        ).toBe(bound.sessionId);
+        const tcpTicket = yield* Effect.flip(
+          serverAuth.authenticateWebSocketUpgrade(request({ url: ticketUrl }), "rpc"),
+        );
+        expect(tcpTicket._tag).toBe("ServerAuthInvalidCredentialError");
+
+        // Only requests over the endpoint socket are offered its bootstrap method.
+        const offered = (source?: object) =>
+          serverAuth
+            .getSessionState(request({ source }))
+            .pipe(Effect.map((state) => state.auth.bootstrapMethods));
+        expect(yield* offered(overPeer("peer:z"))).toEqual(["one-time-token", "desktop-bootstrap"]);
+        expect(yield* offered()).toEqual(["one-time-token"]);
+
+        // Unbound sessions work over any transport.
+        const unbound = yield* serverAuth.issueSession();
+        for (const source of [undefined, overPeer("peer:a")]) {
+          expect(
+            (yield* serverAuth.authenticateHttpRequest(
+              request({ authorization: `Bearer ${unbound.token}`, source }),
+            )).sessionId,
+          ).toBe(unbound.sessionId);
+        }
+      }).pipe(Effect.provide(layerEnvironmentAuth({ mode: "web" }))),
     );
 
     it.effect.each(["DPoP", "dpop", "dPoP"])(

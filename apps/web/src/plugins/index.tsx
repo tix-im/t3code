@@ -1,7 +1,12 @@
 import type { EnvironmentId } from "@t3tools/contracts";
 import { createContext, Suspense, useContext } from "react";
 import { installedWebPlugins } from "../../plugins/installed";
-import type { PluginSidebarThread, PluginSidebarThreadActionProps, PluginThreadProps } from "./api";
+import type {
+  PluginPairingMethodProps,
+  PluginSidebarThread,
+  PluginSidebarThreadActionProps,
+  PluginThreadProps,
+} from "./api";
 import { createWebPluginRegistry } from "./registry";
 
 export const webPlugins = createWebPluginRegistry(installedWebPlugins);
@@ -60,4 +65,17 @@ export function PluginSidebarThreadAction(props: PluginSidebarThreadActionProps)
       <RowAction {...props} />
     </Suspense>
   ) : null;
+}
+
+export function PluginPairingMethods({
+  bootstrapMethods,
+  ...props
+}: PluginPairingMethodProps & { bootstrapMethods: ReadonlyArray<string> }) {
+  return webPlugins.pairingMethods.map(({ id, bootstrapMethod, Component }) =>
+    bootstrapMethods.includes(bootstrapMethod) ? (
+      <Suspense key={id} fallback={null}>
+        <Component {...props} />
+      </Suspense>
+    ) : null,
+  );
 }

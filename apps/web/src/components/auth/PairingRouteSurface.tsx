@@ -6,10 +6,12 @@ import React, { startTransition, useEffect, useEffectEvent, useRef, useState } f
 
 import { connectPairing } from "../../connection/onboarding";
 import {
+  completeServerAuthExchange,
   peekPairingTokenFromUrl,
   stripPairingTokenFromUrl,
   submitServerAuthCredential,
 } from "../../environments/primary";
+import { PluginPairingMethods } from "../../plugins";
 import { readHostedPairingRequest } from "../../hostedPairing";
 import { resolveRemotePairingTarget } from "@t3tools/shared/remote";
 import { Button } from "../ui/button";
@@ -47,11 +49,11 @@ export function PairingRouteSurface({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const autoSubmitAttemptedRef = useRef(false);
 
-  const submitCredential = async (nextCredential: string) => {
+  const authenticate = async (attempt: () => Promise<void>) => {
     setIsSubmitting(true);
     setErrorMessage("");
 
-    const submitError = await submitServerAuthCredential(nextCredential).then(
+    const submitError = await attempt().then(
       () => null,
       (error) => errorMessageFromUnknown(error),
     );
@@ -67,6 +69,11 @@ export function PairingRouteSurface({
       onAuthenticated();
     });
   };
+
+  const submitCredential = (nextCredential: string) =>
+    authenticate(() => submitServerAuthCredential(nextCredential));
+  const pair = (exchange: () => Promise<unknown>) =>
+    authenticate(() => completeServerAuthExchange(exchange));
 
   const handleSubmit = async (event?: React.SubmitEvent<HTMLFormElement>) => {
     event?.preventDefault();
@@ -132,6 +139,11 @@ export function PairingRouteSurface({
           >
             <T>Reload app</T>
           </Button>
+          <PluginPairingMethods
+            bootstrapMethods={auth.bootstrapMethods}
+            disabled={isSubmitting}
+            pair={pair}
+          />
         </div>
       </form>
 
