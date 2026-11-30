@@ -23,6 +23,8 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeOS from "node:os";
 
+import { NIX_STORE_PATH_ENV } from "./serverHandoff.ts";
+
 function logPathHydrationWarning(message: string, error?: unknown): void {
   process.stderr.write(
     `[server] ${message} ${error instanceof Error ? error.message : (error ?? "")}\n`,
@@ -69,11 +71,12 @@ function applyLoginShellEnvironment(
           .filter((entry) => entry !== staleMultishell && !entry.startsWith(`${staleMultishell}/`))
           .join(":")
       : path;
-  const mergedPath = mergePathEntries(
-    withoutStale(shellPath ?? fallbackPath),
-    withoutStale(env.PATH),
-    platform,
-  );
+  const hydratedPath = withoutStale(shellPath ?? fallbackPath);
+  const inheritedPath = withoutStale(env.PATH);
+  // The Nix wrapper's PATH pins packaged harnesses; a login shell must not shadow them.
+  const mergedPath = env[NIX_STORE_PATH_ENV]
+    ? mergePathEntries(inheritedPath, hydratedPath, platform)
+    : mergePathEntries(hydratedPath, inheritedPath, platform);
   if (mergedPath) {
     env.PATH = mergedPath;
   }
