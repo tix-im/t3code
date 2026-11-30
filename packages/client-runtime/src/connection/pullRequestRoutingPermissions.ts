@@ -11,6 +11,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import type { ConnectionCatalogEntry } from "./catalog.ts";
 import { ConnectionBlockedError, type ConnectionAttemptError } from "./model.ts";
+import { pluginConnectionKey } from "./routes.ts";
 
 export const PullRequestRoutingPermission = Schema.Literals(["off", "read", "read-write"]);
 export type PullRequestRoutingPermission = typeof PullRequestRoutingPermission.Type;
@@ -51,6 +52,14 @@ function routeConnectionKey(
     if (profile?._tag !== "SshConnectionProfile") return null;
     const { alias, hostname, username, port } = profile.target;
     return JSON.stringify([target._tag, target.environmentId, alias, hostname, username, port]);
+  }
+  if (target._tag === "PluginConnectionTarget") {
+    if (profile?._tag !== "PluginConnectionProfile") return null;
+    return JSON.stringify([
+      target._tag,
+      target.environmentId,
+      pluginConnectionKey(profile.pluginId, profile.options),
+    ]);
   }
   const baseUrls =
     target._tag === "PrimaryConnectionTarget"

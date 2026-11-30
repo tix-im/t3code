@@ -1,9 +1,10 @@
-import { FolderGit2Icon } from "lucide-react";
+import { FolderGit2Icon, WaypointsIcon } from "lucide-react";
 import type { WebPlugin } from "../../src/plugins/api";
 import { lazy, Suspense } from "react";
 import { rehypeWorkflowReferences } from "./markdownWorkflowReferences";
 import { useSidebarWorkflowThreads } from "./sidebarThreads";
 import { useTiximProjectGrouping } from "./projectGrouping";
+import { makeTiximEndpointGateway, TIXIM_PLUGIN_ID } from "./endpointGateway";
 const MarkdownWorkflowReference = lazy(() =>
   import("./MarkdownWorkflowReference").then((module) => ({
     default: module.MarkdownWorkflowReference,
@@ -28,6 +29,9 @@ const ProviderSettings = lazy(() =>
 const ConnectionSetup = lazy(() =>
   import("./ConnectionSetup").then((module) => ({ default: module.ConnectionSetup })),
 );
+const EndpointSetup = lazy(() =>
+  import("./EndpointSetup").then((module) => ({ default: module.EndpointSetup })),
+);
 const ProjectSettings = lazy(() =>
   import("./ProjectIntegration").then((module) => ({ default: module.ProjectSettings })),
 );
@@ -41,14 +45,28 @@ export const tiximPlugin: WebPlugin = {
   useProjectGrouping: useTiximProjectGrouping,
   ProjectSettings,
   ProjectImport,
-  connectionSetup: {
-    id: "tixim",
-    title: "Tixim",
-    description: "Connect to a tixim project sandbox over its tix-* SSH alias.",
-    icon: <FolderGit2Icon aria-hidden className="size-4" />,
-    available: (bridge) => bridge?.discoverTiximProjects !== undefined,
-    Component: ConnectionSetup,
-  },
+  connectionSetups: [
+    {
+      id: TIXIM_PLUGIN_ID,
+      title: "Tixim",
+      description: "Connect to a tixim project sandbox over its tix-* SSH alias.",
+      icon: <FolderGit2Icon aria-hidden className="size-4" />,
+      available: (bridge) => bridge?.discoverTiximProjects !== undefined,
+      Component: ConnectionSetup,
+    },
+    {
+      id: "tixim-endpoint",
+      title: "Tixim endpoint",
+      description: "Reach a T3 server that tixim serves as a service endpoint.",
+      icon: <WaypointsIcon aria-hidden className="size-4" />,
+      // Shown on the web too, where it explains how to forward the endpoint by hand.
+      available: () => true,
+      Component: EndpointSetup,
+    },
+  ],
+  connectionGateway: makeTiximEndpointGateway(() =>
+    typeof window === "undefined" ? undefined : window.desktopBridge,
+  ),
   providerSettings: { driverKind: "tixim", Component: ProviderSettings },
   pairingMethod: { bootstrapMethod: "tixim-peer", Component: TiximPeerPairing },
   id: "tixim",

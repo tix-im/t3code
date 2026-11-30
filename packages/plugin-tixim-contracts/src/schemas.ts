@@ -357,7 +357,62 @@ export const DesktopTiximProjectSchema = Schema.Struct({
 });
 export type DesktopTiximProject = typeof DesktopTiximProjectSchema.Type;
 
+/** The ALPN a T3 server's Tixim endpoint serves. */
+export const TIXIM_T3_ENDPOINT_ALPN = "t3code/http/1";
+
+/** `context` is the tix context name; empty selects the CLI's current context. */
+export const DesktopTiximEndpointRef = Schema.Struct({
+  context: Schema.String,
+  /** `<service>[/<instance>]/<endpoint>`, as `tix endpoint forward` takes it. */
+  target: Schema.String,
+});
+export type DesktopTiximEndpointRef = typeof DesktopTiximEndpointRef.Type;
+
+export const DesktopTiximEndpoint = Schema.Struct({
+  target: Schema.String,
+  /** `namespace/name` of the owning service. */
+  service: Schema.String,
+  instance: Schema.String,
+  name: Schema.String,
+  bound: Schema.Boolean,
+  activeStreams: Schema.String,
+});
+export type DesktopTiximEndpoint = typeof DesktopTiximEndpoint.Type;
+
+export const DesktopTiximEndpointForwarder = Schema.Struct({
+  httpBaseUrl: Schema.String,
+  wsBaseUrl: Schema.String,
+  endpointId: Schema.String,
+});
+export type DesktopTiximEndpointForwarder = typeof DesktopTiximEndpointForwarder.Type;
+
+export const DesktopTiximEndpointSessionInput = Schema.Struct({
+  httpBaseUrl: Schema.String,
+  label: Schema.String,
+});
+export type DesktopTiximEndpointSessionInput = typeof DesktopTiximEndpointSessionInput.Type;
+
+export const DesktopTiximEndpointSession = Schema.Struct({
+  peerId: Schema.String,
+  sessionToken: Schema.String,
+  expiresAt: Schema.String,
+});
+export type DesktopTiximEndpointSession = typeof DesktopTiximEndpointSession.Type;
+
 export interface TiximDesktopBridge {
   discoverTiximProjects?: () => Promise<readonly DesktopTiximProject[]>;
   installTiximSshConfig?: () => Promise<void>;
+  listTiximContexts?: () => Promise<readonly TiximContext[]>;
+  listTiximEndpoints?: (context: string) => Promise<readonly DesktopTiximEndpoint[]>;
+  /** This machine's tixim device id, or null when the CLI cannot report it. */
+  getTiximDeviceId?: () => Promise<string | null>;
+  /** Starts or reuses this machine's forwarder to the endpoint. */
+  ensureTiximEndpointForwarder?: (
+    endpoint: DesktopTiximEndpointRef,
+  ) => Promise<DesktopTiximEndpointForwarder>;
+  stopTiximEndpointForwarder?: (endpoint: DesktopTiximEndpointRef) => Promise<void>;
+  /** Mints a bearer session bound to this device through a running forwarder. */
+  mintTiximEndpointSession?: (
+    input: DesktopTiximEndpointSessionInput,
+  ) => Promise<DesktopTiximEndpointSession>;
 }

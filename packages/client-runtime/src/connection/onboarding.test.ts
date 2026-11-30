@@ -10,6 +10,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
@@ -36,6 +37,7 @@ import * as Onboarding from "./onboarding.ts";
 import {
   prepareBearerConnectionUpdate,
   preparePairingRegistration,
+  preparePluginRegistration,
   prepareSshRegistration,
 } from "./onboarding.ts";
 import * as EnvironmentRegistry from "./registry.ts";
@@ -834,5 +836,57 @@ describe("connection onboarding", () => {
         credential: { token: "bearer-token" },
       });
     }),
+  );
+
+  it.effect.each([
+    { expectedEnvironmentId: undefined, outcome: "registration" },
+    { expectedEnvironmentId: EnvironmentId.make("some-other-machine"), outcome: "refusal" },
+  ] as const)(
+    "names a plugin route by the environment it reaches ($outcome)",
+    ({ expectedEnvironmentId }) =>
+      Effect.gen(function* () {
+        const prepared = yield* Ref.make<ReadonlyArray<string | undefined>>([]);
+        const result = yield* preparePluginRegistration({
+          pluginId: "example",
+          options: { target: "ns/t3/main/http", context: "" },
+          title: "Example endpoint",
+          ...(expectedEnvironmentId === undefined ? {} : { expectedEnvironmentId }),
+        }).pipe(
+          Effect.provideService(ClientCapabilities.PluginConnectionGateway, {
+            prepare: (input) =>
+              Ref.update(prepared, (tokens) => [...tokens, input.bearerToken]).pipe(
+                Effect.as({
+                  httpBaseUrl: "http://127.0.0.1:4100",
+                  wsBaseUrl: "ws://127.0.0.1:4100",
+                  bearerToken: "minted-token",
+                }),
+              ),
+            disconnect: () => Effect.die("unused"),
+          }),
+          Effect.provide(layerPairingOnboarding()),
+          Effect.result,
+        );
+
+        expect(yield* Ref.get(prepared)).toEqual([undefined]);
+        if (expectedEnvironmentId !== undefined) {
+          expect(result).toMatchObject({ failure: { reason: "configuration" } });
+          return;
+        }
+        const connectionId =
+          'plugin:environment-paired:["example",[["context",""],["target","ns/t3/main/http"]]]';
+        expect(result).toMatchObject({
+          success: {
+            _tag: "PluginConnectionRegistration",
+            target: { environmentId: "environment-paired", pluginId: "example", connectionId },
+            profile: {
+              connectionId,
+              label: "Paired environment",
+              title: "Example endpoint",
+              options: { target: "ns/t3/main/http", context: "" },
+            },
+            credential: { token: "minted-token" },
+          },
+        });
+      }),
   );
 });

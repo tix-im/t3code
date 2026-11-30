@@ -22,6 +22,7 @@ import {
   type ConnectionRegistration,
   type ConnectionRoute,
   type PlatformConnectionRegistration,
+  PluginConnectionProfile,
   SshConnectionProfile,
   connectionRegistrationCatalogEntry,
 } from "./catalog.ts";
@@ -61,6 +62,7 @@ import {
 } from "./routes.ts";
 
 const isSshConnectionProfile = Schema.is(SshConnectionProfile);
+const isPluginConnectionProfile = Schema.is(PluginConnectionProfile);
 
 function unsupportedState(
   entry: ConnectionCatalogEntry,
@@ -239,13 +241,16 @@ export const make = Effect.gen(function* () {
   const driver = yield* ConnectionDriver.ConnectionDriver;
   const wakeups = yield* ConnectionWakeups.ConnectionWakeups;
   const ssh = yield* ClientCapabilities.SshEnvironmentGateway;
+  const pluginGateway = yield* ClientCapabilities.PluginConnectionGateway;
   const persistedTargets = yield* storage.list;
   const disabledEnvironmentIds = new Set(yield* storage.listDisabled);
   const loadRoute = Effect.fn("EnvironmentRegistry.loadRoute")(function* (
     target: ConnectionTarget,
   ) {
     const profile: Option.Option<ConnectionProfile> =
-      target._tag === "BearerConnectionTarget" || target._tag === "SshConnectionTarget"
+      target._tag === "BearerConnectionTarget" ||
+      target._tag === "SshConnectionTarget" ||
+      target._tag === "PluginConnectionTarget"
         ? yield* profiles.get(target.connectionId)
         : Option.none();
     return { target, profile } satisfies ConnectionRoute;
@@ -928,10 +933,7 @@ export const make = Effect.gen(function* () {
     );
 
     for (const route of connectionRoutes(entry)) {
-      const profile = Option.getOrNull(route.profile);
-      if (profile !== null && isSshConnectionProfile(profile)) {
-        yield* disconnectSsh(environmentId, profile);
-      }
+      yield* disconnectRoute(environmentId, route);
     }
   });
 
@@ -939,16 +941,26 @@ export const make = Effect.gen(function* () {
     return yield* withLeaseLock(environmentId, removeLocked(environmentId));
   });
 
-  const disconnectSsh = (environmentId: EnvironmentId, profile: SshConnectionProfile) =>
-    ssh.disconnect(profile.target).pipe(
+  // SSH backends and plugin forwarders outlive the RPC session, so leaving a route releases them.
+  const disconnectRoute = (environmentId: EnvironmentId, route: ConnectionRoute) => {
+    const profile = Option.getOrNull(route.profile);
+    const disconnect =
+      profile !== null && isSshConnectionProfile(profile)
+        ? ssh.disconnect(profile.target)
+        : profile !== null && isPluginConnectionProfile(profile)
+          ? pluginGateway.disconnect({ pluginId: profile.pluginId, options: profile.options })
+          : undefined;
+    if (disconnect === undefined) return Effect.void;
+    return disconnect.pipe(
       Effect.tapError((error) =>
-        Effect.logWarning("Could not disconnect the managed SSH environment.", {
+        Effect.logWarning("Could not disconnect the managed environment route.", {
           environmentId,
           error,
         }),
       ),
       Effect.ignore,
     );
+  };
 
   // Plain HTTP routes are unusable from an HTTPS page, which blocks mixed content.
   const allowInsecureRoutes =
@@ -1035,10 +1047,7 @@ export const make = Effect.gen(function* () {
         const remaining = routesAfterRemoving(routes, routeId);
         if (remaining.length === 0) return yield* removeLocked(environmentId);
         yield* replaceRoutesLocked(entry, remaining);
-        const profile = Option.getOrNull(route.profile);
-        if (profile !== null && isSshConnectionProfile(profile)) {
-          yield* disconnectSsh(environmentId, profile);
-        }
+        yield* disconnectRoute(environmentId, route);
       }),
     );
   });
@@ -1171,14 +1180,9 @@ export const make = Effect.gen(function* () {
         } else if (enabled) {
           yield* createServiceScope(next);
         }
-        // The supervisor only owns the RPC session. A managed SSH backend and
-        // its tunnel outlive it, so switching off tears those down as well.
         if (!enabled) {
           for (const route of connectionRoutes(entry)) {
-            const profile = Option.getOrNull(route.profile);
-            if (profile !== null && isSshConnectionProfile(profile)) {
-              yield* disconnectSsh(environmentId, profile);
-            }
+            yield* disconnectRoute(environmentId, route);
           }
         }
       }),

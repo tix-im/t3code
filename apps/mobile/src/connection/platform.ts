@@ -248,6 +248,12 @@ const layerCapabilities = Layer.effectContext(
           ),
         }),
       ),
+      Context.add(
+        ClientCapabilities.PluginConnectionGateway,
+        ClientCapabilities.unsupportedPluginConnectionGateway(
+          (pluginId) => `${pluginId} connections are only available in the desktop app.`,
+        ),
+      ),
     );
   }),
 );

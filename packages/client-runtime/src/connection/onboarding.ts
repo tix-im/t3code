@@ -31,6 +31,8 @@ import {
   type ConnectionCatalogEntry,
   type ConnectionCredential,
   DpopConnectionCredential,
+  PluginConnectionProfile,
+  PluginConnectionRegistration,
   SshConnectionProfile,
   SshConnectionRegistration,
 } from "./catalog.ts";
@@ -39,13 +41,14 @@ import { mapRemoteDpopEnvironmentError, mapRemoteEnvironmentError } from "./erro
 import {
   BearerConnectionTarget,
   ConnectionBlockedError,
+  PluginConnectionTarget,
   SshConnectionTarget,
   type ConnectionAttemptError,
 } from "./model.ts";
 import * as Persistence from "../platform/persistence.ts";
 import * as EnvironmentRegistry from "./registry.ts";
 import { orchestrationProtocolCompatibilityError } from "./compatibility.ts";
-import { connectionRoutes, routeEntry, sshTargetKey } from "./routes.ts";
+import { connectionRoutes, pluginConnectionKey, routeEntry, sshTargetKey } from "./routes.ts";
 
 export interface PairingConnectionInput {
   readonly pairingUrl?: string;
@@ -56,6 +59,15 @@ export interface PairingConnectionInput {
 
 export interface SshConnectionInput {
   readonly target: DesktopSshEnvironmentTarget;
+  readonly label?: string;
+  readonly expectedEnvironmentId?: EnvironmentId;
+}
+
+export interface PluginConnectionInput {
+  readonly pluginId: string;
+  readonly options: Readonly<Record<string, string>>;
+  /** How the route is named in settings. */
+  readonly title: string;
   readonly label?: string;
   readonly expectedEnvironmentId?: EnvironmentId;
 }
@@ -77,6 +89,12 @@ export class ConnectionOnboarding extends Context.Service<
     >;
     readonly registerSsh: (
       input: SshConnectionInput,
+    ) => Effect.Effect<
+      EnvironmentId,
+      ConnectionAttemptError | Persistence.ConnectionPersistenceError
+    >;
+    readonly registerPlugin: (
+      input: PluginConnectionInput,
     ) => Effect.Effect<
       EnvironmentId,
       ConnectionAttemptError | Persistence.ConnectionPersistenceError
@@ -403,6 +421,52 @@ const registerSshConnection = Effect.fn(
   );
 });
 
+export const preparePluginRegistration = Effect.fn(
+  "clientRuntime.connection.onboarding.preparePluginRegistration",
+)(function* (input: PluginConnectionInput) {
+  const gateway = yield* ClientCapabilities.PluginConnectionGateway;
+  const presentation = yield* ClientCapabilities.ClientPresentation;
+  const request = { pluginId: input.pluginId, options: { ...input.options } };
+  const prepared = yield* gateway.prepare({ ...request, clientMetadata: presentation.metadata });
+  const descriptor = yield* fetchRemoteEnvironmentDescriptor({
+    httpBaseUrl: prepared.httpBaseUrl,
+  }).pipe(Effect.mapError(mapRemoteEnvironmentError));
+  if (
+    input.expectedEnvironmentId !== undefined &&
+    descriptor.environmentId !== input.expectedEnvironmentId
+  ) {
+    return yield* differentMachineError(descriptor.label);
+  }
+  const connectionId = `plugin:${descriptor.environmentId}:${pluginConnectionKey(request.pluginId, request.options)}`;
+  const label = input.label?.trim() || descriptor.label || input.title;
+  return new PluginConnectionRegistration({
+    target: new PluginConnectionTarget({
+      environmentId: descriptor.environmentId,
+      label,
+      pluginId: request.pluginId,
+      connectionId,
+    }),
+    profile: new PluginConnectionProfile({
+      connectionId,
+      environmentId: descriptor.environmentId,
+      label,
+      pluginId: request.pluginId,
+      title: input.title,
+      options: request.options,
+    }),
+    credential: new BearerConnectionCredential({ token: prepared.bearerToken }),
+  });
+});
+
+const registerPluginConnection = Effect.fn(
+  "clientRuntime.connection.onboarding.registerPluginConnection",
+)(function* (input: PluginConnectionInput) {
+  const registration = yield* preparePluginRegistration(input);
+  const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+  yield* registry.register(registration);
+  return registration.target.environmentId;
+});
+
 /** @public */
 export const make = Effect.gen(function* () {
   const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
@@ -410,6 +474,7 @@ export const make = Effect.gen(function* () {
   const httpClient = yield* HttpClient.HttpClient;
   const ssh = yield* ClientCapabilities.SshEnvironmentGateway;
   const credentials = yield* ConnectionCredentialStore.ConnectionCredentialStore;
+  const pluginGateway = yield* ClientCapabilities.PluginConnectionGateway;
 
   // Provisioning retains the delegated onboarding operation spans.
   return ConnectionOnboarding.of({
@@ -427,6 +492,15 @@ export const make = Effect.gen(function* () {
       },
       Effect.provideService(EnvironmentRegistry.EnvironmentRegistry, registry),
       Effect.provideService(ClientCapabilities.SshEnvironmentGateway, ssh),
+    ),
+    registerPlugin: Effect.fnUntraced(
+      function* (input) {
+        return yield* registerPluginConnection(input);
+      },
+      Effect.provideService(EnvironmentRegistry.EnvironmentRegistry, registry),
+      Effect.provideService(ClientCapabilities.ClientPresentation, presentation),
+      Effect.provideService(ClientCapabilities.PluginConnectionGateway, pluginGateway),
+      Effect.provideService(HttpClient.HttpClient, httpClient),
     ),
     updateBearer: Effect.fnUntraced(
       function* (input) {

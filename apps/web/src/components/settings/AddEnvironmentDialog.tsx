@@ -47,8 +47,10 @@ import { AnimatedHeight } from "../AnimatedHeight";
 import { environmentCatalog } from "~/connection/catalog";
 import {
   connectPairing as connectPairingAtom,
+  connectPluginEnvironment as connectPluginEnvironmentAtom,
   connectSshEnvironment as connectSshEnvironmentAtom,
 } from "~/connection/onboarding";
+import type { PluginConnectionInput } from "../../plugins/api";
 import { useEnvironmentQuery } from "~/state/query";
 import { desktopSshHostsStateAtom, filterDiscoveredSshHosts } from "~/state/desktopSshHosts";
 import { webPlugins } from "../../plugins";
@@ -105,6 +107,9 @@ export function AddEnvironmentDialog({
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const connectPairing = useAtomCommand(connectPairingAtom, { reportFailure: false });
   const connectSshEnvironment = useAtomCommand(connectSshEnvironmentAtom, {
+    reportFailure: false,
+  });
+  const connectPluginEnvironment = useAtomCommand(connectPluginEnvironmentAtom, {
     reportFailure: false,
   });
   const registerEnvironment = useAtomCommand(environmentCatalog.register, {
@@ -167,7 +172,16 @@ export function AddEnvironmentDialog({
   const pluginSetups = webPlugins.connectionSetups.filter((setup) =>
     setup.available(desktopBridge),
   );
-  const SelectedSetup = pluginSetups.find((setup) => setup.id === savedBackendMode)?.Component;
+  const selectedSetup = pluginSetups.find((setup) => setup.id === savedBackendMode);
+  const savedPluginConnections = savedEnvironments.flatMap((environment) =>
+    Option.match(environment.entry.profile, {
+      onNone: () => [],
+      onSome: (profile) =>
+        profile._tag === "PluginConnectionProfile" && profile.pluginId === selectedSetup?.pluginId
+          ? [profile.options]
+          : [],
+    }),
+  );
   const hasSshHostSuggestionContent =
     desktopBridge !== undefined &&
     (isLoadingDiscoveredSshHosts || unsavedDiscoveredSshHosts.length > 0);
@@ -210,6 +224,35 @@ export function AddEnvironmentDialog({
             host: target.alias,
           })
         : gt("{host} is ready over an SSH-managed tunnel.", { host: target.alias }),
+    });
+    setIsAddingSavedBackend(false);
+  };
+
+  const connectSavedBackendPlugin = async (pluginId: string, input: PluginConnectionInput) => {
+    const session = savedBackendSessionRef.current;
+    setIsAddingSavedBackend(true);
+    onErrorChange(null);
+    const result = await connectPluginEnvironment({
+      pluginId,
+      options: input.options,
+      title: input.title,
+      ...(routeTarget ? { expectedEnvironmentId: routeTarget.environmentId } : {}),
+    });
+    if (result._tag === "Failure") {
+      if (session === savedBackendSessionRef.current && !isAtomCommandInterrupted(result)) {
+        const failure = squashAtomCommandFailure(result);
+        onErrorChange(failure instanceof Error ? failure.message : String(failure));
+      }
+      setIsAddingSavedBackend(false);
+      return;
+    }
+    handleOpenChange(false);
+    toastManager.add({
+      type: "success",
+      title: routeTarget ? "Route added" : "Environment connected",
+      description: routeTarget
+        ? `${routeTarget.label} can now be reached over ${input.title}.`
+        : `${input.title} is connected.`,
     });
     setIsAddingSavedBackend(false);
   };
@@ -720,7 +763,7 @@ export function AddEnvironmentDialog({
             <div
               className={cn(
                 "grid gap-3",
-                pluginSetups.length ? "sm:grid-cols-3" : "sm:grid-cols-2",
+                pluginSetups.length === 1 ? "sm:grid-cols-3" : "sm:grid-cols-2",
               )}
             >
               {renderConnectionModeCard({
@@ -751,9 +794,9 @@ export function AddEnvironmentDialog({
             <AnimatedHeight>
               {savedBackendMode === "ssh" ? (
                 renderSshFields()
-              ) : SelectedSetup ? (
+              ) : selectedSetup ? (
                 <Suspense fallback={null}>
-                  <SelectedSetup
+                  <selectedSetup.Component
                     desktopBridge={desktopBridge}
                     savedAliases={savedDesktopSshEnvironmentKeys}
                     busy={isAddingSavedBackend}
@@ -761,6 +804,10 @@ export function AddEnvironmentDialog({
                     onErrorChange={onErrorChange}
                     error={error}
                     connectSsh={connectSavedBackendSshTarget}
+                    connectPlugin={(input) =>
+                      connectSavedBackendPlugin(selectedSetup.pluginId, input)
+                    }
+                    savedPluginConnections={savedPluginConnections}
                   />
                 </Suspense>
               ) : (

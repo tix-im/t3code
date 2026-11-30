@@ -8,8 +8,11 @@ plugin. Plugins run as trusted application code, not in a security sandbox.
 
 Each host has a build-time `plugins/installed*` composition root. The web registry
 collects Markdown transforms and renderers, thread header and details sections,
-sidebar utilities and thread annotations, provider settings extensions, and connection
-setup panels. The native registry
+sidebar utilities and thread annotations, provider settings extensions, connection
+setup panels, and connection gateways. A gateway resolves a plugin-owned route's address
+and bearer token on every connect, because routes such as a local forwarder move between
+connects; the client runtime keeps the token and asks for a new one once when the host
+rejects it. Mobile hosts no client plugins, so it reports those routes as unsupported. The native registry
 has separate React Native header and Markdown renderers. Shared environment-scoped queries and guarded commands live in
 `packages/client-runtime/plugins`; web components never become native dependencies.
 
