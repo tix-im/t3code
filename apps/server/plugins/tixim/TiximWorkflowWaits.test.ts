@@ -397,7 +397,7 @@ describe("durable workflow waiting", () => {
       }).pipe(Effect.provide(layer));
     },
   );
-  it.effect.each(["failed", "approval", "detached"] as const)(
+  it.effect.each(["failed", "blocked", "approval", "detached"] as const)(
     "wakes for %s while other tasks are still running",
     (cause) => {
       const { state, layer } = fixture();
@@ -409,7 +409,7 @@ describe("durable workflow waiting", () => {
           cause === "detached"
             ? [task("two")]
             : [
-                task("one", cause === "failed" ? { state: "failed" } : { attention: true }),
+                task("one", cause === "approval" ? { attention: true } : { state: cause }),
                 task("two"),
               ];
         yield* waits.sweep;
@@ -623,6 +623,23 @@ describe("workflow notification queue", () => {
       setAttention(true);
       yield* waits.sweep;
       expect((yield* waits.poll("thread")).notifications).toHaveLength(1);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("queues attention when a run becomes blocked, even with attention already seen", () => {
+    const { state, layer } = fixture();
+    state.runs = [task("one", { attention: true })];
+    return Effect.gen(function* () {
+      yield* setup;
+      yield* addLink("one");
+      const waits = yield* make;
+      yield* waits.sweep;
+      yield* waits.poll("thread");
+      state.runs = [task("one", { attention: true, state: "blocked" })];
+      yield* waits.sweep;
+      expect((yield* waits.poll("thread")).notifications).toMatchObject([{ kind: "attention" }]);
+      yield* waits.sweep;
+      expect((yield* waits.poll("thread")).notifications).toHaveLength(0);
     }).pipe(Effect.provide(layer));
   });
 
