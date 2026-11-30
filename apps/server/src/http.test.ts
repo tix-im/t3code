@@ -187,6 +187,28 @@ describe("embedded workflow assets", () => {
       Effect.scoped,
     ),
   );
+
+  it.effect("lets T3's own pages frame the Tix Flow page, and no other site", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const directory = yield* fs.makeTempDirectoryScoped();
+      yield* fs.makeDirectory(path.join(directory, "tix-flow"));
+      yield* fs.writeFileString(path.join(directory, "tix-flow", "index.html"), "<!doctype html>");
+      const request = yield* makeStaticRequest(directory);
+      const response = yield* request("/tix-flow/index.html");
+      expect(response.status).toBe(200);
+      expect(response.headers["content-security-policy"]).toBe("frame-ancestors 'self'");
+      expect(response.headers["x-frame-options"]).toBe("SAMEORIGIN");
+    }).pipe(
+      Effect.provide(
+        ServerConfig.layerTest(process.cwd(), { prefix: "t3-embedded-frame-" }).pipe(
+          Layer.provideMerge(NodeServices.layer),
+        ),
+      ),
+      Effect.scoped,
+    ),
+  );
 });
 
 describe("browser API CORS", () => {
