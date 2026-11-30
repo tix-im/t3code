@@ -97,6 +97,7 @@ function notificationEdge(
 ): NotificationRow["kind"] | undefined {
   if (previous === null) return undefined;
   if (terminal.has(run.state)) return terminal.has(previous) ? undefined : "terminal";
+  if (run.state === "blocked" && previous !== "blocked") return "attention";
   return run.attention && !attentionSeen ? "attention" : undefined;
 }
 
@@ -123,7 +124,9 @@ function settleReason(
       (run, index) =>
         run?.availability === "available" &&
         // Attention already raised at registration must not wake again.
-        ((run.attention && !targets[index]?.attention) || run.state === "failed"),
+        ((run.attention && !targets[index]?.attention) ||
+          (run.state === "blocked" && targets[index]?.state !== "blocked") ||
+          run.state === "failed"),
     )
   )
     return "A workflow needs attention";
