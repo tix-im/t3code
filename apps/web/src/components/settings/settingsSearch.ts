@@ -1397,6 +1397,22 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("tracked folders multi repo workspace code-workspace rescan add folder")],
   },
   {
+    id: "project-direnv",
+    title: msg("Load direnv environment"),
+    to: "/settings/worktrees",
+    scope: "project-defaults",
+    searchTerms: [
+      msg("direnv envrc nix flake devenv mise shell environment variables path allow"),
+    ],
+  },
+  {
+    id: "project-direnv-trust",
+    title: msg("Trust .envrc changes"),
+    to: "/settings/worktrees",
+    scope: "project-defaults",
+    searchTerms: [msg("direnv envrc approve allow changes automatically")],
+  },
+  {
     id: "environment-icon",
     title: msg("Environment icon"),
     to: "/settings/access",

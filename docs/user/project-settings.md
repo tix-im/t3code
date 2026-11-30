@@ -46,6 +46,16 @@ Enable automatic cleanup in **Settings → Worktrees → Cleanup** (off by defau
 - **Manual run**: Click **Delete now** to run rules immediately and inspect what was removed, kept, or orphaned (untracked folders are listed but never auto-deleted).
 - **Captures and logs**: Browser captures and rotated logs have separate machine-wide retention periods.
 
+## Project environments with direnv
+
+If a project uses [direnv](https://direnv.net), agents and worktree setup scripts start with the environment its `.envrc` gives your shell, such as the tools from a Nix dev shell.
+
+- **Approval**: The first time T3 Code finds an `.envrc` in a project, the composer shows its content and asks you to approve it. After that, T3 Code runs `direnv allow` itself in the project and in every worktree it creates, so you don't need a setup script for it. A project you already allowed with `direnv allow` in your shell doesn't ask.
+- **Worktrees and terminals**: New worktrees load the environment before the project's setup script runs, so the script sees the same tools. Your terminals load it through your shell's direnv hook, as usual.
+- **Changes**: When the `.envrc` changes, T3 Code asks again and shows what changed; agents keep the environment they started with until you approve. Turn on **Trust .envrc changes** to skip that question for a repository you fully control. T3 Code checks the environment before each message, so after an approved change, or an update to a file it watches such as `flake.lock`, your next message restarts the agent with the new environment and the conversation continues.
+- **Failures and unsupported agents**: A failing `.envrc` shows a warning in the thread and the agent continues without it. Cursor agents run through the Cursor SDK, which takes no environment, and OpenCode 2 shares one server across an instance's projects, so neither gets the project's `.envrc`.
+- **Turn off**: Disable **Load direnv environment** in **Settings → Worktrees**, for an environment or one project. **Turn off for project** on the composer's question does the same.
+
 ## Keep the default branch current
 
 Enable **Settings → Source control & issues → Automatically pull** to fast-forward clean default-branch checkouts from their configured upstream. Skips checkouts with local changes, untracked files, local commits, other branches, or no upstream.
