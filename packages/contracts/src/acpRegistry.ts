@@ -270,6 +270,8 @@ export const AcpRegistryProbeModel = Schema.Struct({
   description: AcpRegistryProbeDescription,
   // The reasoning control the agent advertises for this model; null when it has none.
   reasoningEffort: Schema.optionalKey(Schema.NullOr(ProviderOptionDescriptor)),
+  // The choice's ACP `_meta`, for agent-specific model metadata.
+  meta: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
 });
 export type AcpRegistryProbeModel = typeof AcpRegistryProbeModel.Type;
 
@@ -280,7 +282,7 @@ export const AcpRegistryProbeResult = Schema.Struct({
   icon: Schema.NullOr(AcpRegistryUrl),
   agentVersion: Schema.optionalKey(AcpRegistryProbeText),
   authMethods: Schema.Array(AcpRegistryProbeAuthMethod).check(Schema.isMaxLength(32)),
-  models: Schema.Array(AcpRegistryProbeModel).check(Schema.isMaxLength(256)),
+  models: Schema.Array(AcpRegistryProbeModel).check(Schema.isMaxLength(1_024)),
   currentModelId: Schema.NullOr(AcpRegistryProbeText),
   configOptions: Schema.Array(ProviderOptionDescriptor).check(Schema.isMaxLength(16)),
   // configOptions ids that describe only the current model (ACP thought_level / model_config).
