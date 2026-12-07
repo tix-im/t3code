@@ -1794,29 +1794,97 @@ it.effect(
   },
 );
 
-it.effect("routes workflow attachment tools through the registered backend service", () =>
-  Effect.gen(function* () {
+it.effect("routes workflow attachment tools through the registered backend service", () => {
+  const calls: Array<{ readonly kind: string; readonly input: unknown }> = [];
+  const sampleRun = {
+    daemonId: "daemon",
+    connectionId: "tix",
+    runId: "01a25106-d140-73e3-be17-761b4626d1f7",
+    hid: "wf-hushed-xenon-d1f7",
+    name: "review-fix",
+    state: "running",
+    parentRunId: "",
+    submittedAt: 1,
+    startedAt: 2,
+    finishedAt: null,
+    attention: false,
+    source: "manual" as const,
+    relationship: "tracking" as const,
+    availability: "available" as const,
+    statusMessage: "internal report text",
+    latestReport: { type: "info", message: "secret step output" },
+  };
+  return Effect.gen(function* () {
     const server = yield* McpServer.McpServer;
-    const result = yield* server
-      .callTool({
-        name: "t3_thread_workflows",
-        arguments: { action: "list", threadId: "workflow-thread" },
-      })
-      .pipe(
-        Effect.provideService(McpInvocationContext.McpInvocationContext, clientScope("auto")),
-        Effect.provideService(McpSchema.McpServerClient, client),
-      );
+    const call = (name: string, arguments_: Record<string, unknown>) =>
+      server
+        .callTool({ name, arguments: arguments_ })
+        .pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, clientScope("auto")),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+    const result = yield* call("t3_thread_workflows", {
+      action: "list",
+      threadId: "workflow-thread",
+    });
     expect(result.isError).toBe(false);
     expect(result.structuredContent).toMatchObject({
       runs: [],
       connections: [{ id: "tix", label: "Connected", daemonId: "daemon", available: true }],
     });
-    const childWait = yield* server
-      .callTool({ name: "t3_workflows_wait", arguments: { threadId: "workflow-thread" } })
-      .pipe(
-        Effect.provideService(McpInvocationContext.McpInvocationContext, clientScope("auto")),
-        Effect.provideService(McpSchema.McpServerClient, client),
-      );
+    const searched = yield* call("t3_thread_workflows", {
+      action: "search",
+      threadId: "workflow-thread",
+      query: "wf-hushed-xenon-d1f7",
+    });
+    expect(searched.isError).toBe(false);
+    expect(searched.structuredContent).toMatchObject({
+      runs: [{ runId: sampleRun.runId, hid: sampleRun.hid }],
+    });
+    expect(
+      (searched.structuredContent as { runs: Array<Record<string, unknown>> }).runs[0],
+    ).not.toHaveProperty("latestReport");
+    const attached = yield* call("t3_thread_workflows", {
+      action: "attach",
+      threadId: "workflow-thread",
+      runId: "wf-hushed-xenon-d1f7",
+      relationship: "tracking",
+    });
+    expect(attached.isError).toBe(false);
+    const detached = yield* call("t3_thread_workflows", {
+      action: "detach",
+      threadId: "workflow-thread",
+      runId: "wf-hushed-xenon-d1f7",
+    });
+    expect(detached.isError).toBe(false);
+    expect(calls).toEqual([
+      {
+        kind: "search",
+        input: {
+          threadId: "workflow-thread",
+          query: "wf-hushed-xenon-d1f7",
+          includeHistory: true,
+        },
+      },
+      {
+        kind: "link",
+        input: {
+          threadId: "workflow-thread",
+          runId: "wf-hushed-xenon-d1f7",
+          attach: true,
+          relationship: "tracking",
+        },
+      },
+      {
+        kind: "link",
+        input: {
+          threadId: "workflow-thread",
+          runId: "wf-hushed-xenon-d1f7",
+          attach: false,
+        },
+      },
+    ]);
+    const childWait = yield* call("t3_workflows_wait", { threadId: "workflow-thread" });
     expect(declaredFailure(childWait)).toMatchObject({
       code: "invalid_request",
       message: expect.stringContaining("reports completion to its parent"),
@@ -1835,12 +1903,23 @@ it.effect("routes workflow attachment tools through the registered backend servi
               return Effect.succeed({
                 runs: [],
                 connections: [
-                  { id: "tix", label: "Connected", daemonId: "daemon", available: true },
+                  {
+                    id: "tix",
+                    label: "Connected",
+                    daemonId: "daemon",
+                    available: true,
+                  },
                 ],
               });
             },
-            search: () => Effect.succeed({ runs: [], connections: [] }),
-            link: () => Effect.succeed({ runs: [], connections: [] }),
+            search: (input) => {
+              calls.push({ kind: "search", input });
+              return Effect.succeed({ runs: [sampleRun], connections: [] });
+            },
+            link: (input) => {
+              calls.push({ kind: "link", input });
+              return Effect.succeed({ runs: [sampleRun], connections: [] });
+            },
           }),
         ),
         Layer.provide(
@@ -1866,5 +1945,5 @@ it.effect("routes workflow attachment tools through the registered backend servi
         ),
       ),
     ),
-  ),
-);
+  );
+});
