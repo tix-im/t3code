@@ -829,4 +829,188 @@ describe("thread workflows", () => {
       ),
     ),
   );
+  it.effect(
+    "deduplicates daemon probes and shares cached search across connections on the same target",
+    () => {
+      const commands: string[] = [];
+      const sharedSettings = Settings.layerTest({
+        providerInstances: {
+          [ProviderInstanceId.make("tix-claude")]: {
+            driver: ProviderDriverKind.make("tixim"),
+            displayName: "Tixim Claude",
+            config: { context: "" },
+          },
+          [ProviderInstanceId.make("tix-codex")]: {
+            driver: ProviderDriverKind.make("tixim"),
+            displayName: "Tixim Codex",
+            config: { context: "" },
+          },
+        },
+      });
+      const layer = Layer.mergeAll(
+        NodeSqliteClient.layer({ filename: ":memory:" }),
+        sharedSettings,
+        runner((input) => {
+          commands.push(input.args.at(-1)!);
+          return encode({
+            daemonId: "shared-daemon",
+            runs: [
+              run("01a25106-d140-73e3-be17-761b4626d1f7", {
+                hid: "wf-hushed-xenon-d1f7",
+              }),
+            ],
+          });
+        }),
+      );
+      return Effect.gen(function* () {
+        yield* setup;
+        const listed = yield* list("thread-a");
+        expect(listed.connections).toEqual([
+          {
+            id: "tix-claude",
+            label: "Tixim Claude",
+            daemonId: "shared-daemon",
+            available: true,
+          },
+          {
+            id: "tix-codex",
+            label: "Tixim Codex",
+            daemonId: "shared-daemon",
+            available: true,
+          },
+        ]);
+        expect(commands).toEqual(["snapshot"]);
+        commands.length = 0;
+
+        const conns = yield* listConnections();
+        expect(conns.connections).toEqual([
+          {
+            id: "tix-claude",
+            label: "Tixim Claude",
+            daemonId: "shared-daemon",
+            available: true,
+          },
+          {
+            id: "tix-codex",
+            label: "Tixim Codex",
+            daemonId: "shared-daemon",
+            available: true,
+          },
+        ]);
+        expect(commands).toEqual(["search"]);
+        commands.length = 0;
+
+        const cachedSearch = yield* TiximWorkflows.makeCachedSearch;
+        const first = yield* cachedSearch({
+          threadId: "thread-a",
+          connectionId: "tix-claude",
+          query: "",
+        });
+        const second = yield* cachedSearch({
+          threadId: "thread-a",
+          connectionId: "tix-codex",
+          query: "",
+        });
+        expect(first.runs).toHaveLength(1);
+        expect(second.runs).toHaveLength(1);
+        expect(commands).toEqual(["search"]);
+      }).pipe(Effect.provide(layer));
+    },
+  );
+  it.effect("resolves omitted connections and wf- human IDs for search, attach, and detach", () => {
+    let duplicateAcrossDaemons = false;
+    const uuid = "01a25106-d140-73e3-be17-761b4626d1f7";
+    const hid = "wf-hushed-xenon-d1f7";
+    const layer = Layer.merge(
+      base,
+      runner((input) => {
+        const isOne = input.args.includes("one");
+        const daemonId = isOne ? "daemon-one" : "daemon-two";
+        const body = JSON.parse(input.stdin ?? "{}") as {
+          runIds?: string[];
+          references?: string[];
+        };
+        if (input.args.at(-1) === "search") {
+          const hasRun = isOne || duplicateAcrossDaemons;
+          return encode({
+            daemonId,
+            runs:
+              hasRun &&
+              (!body.references || body.references.includes(hid) || body.references.includes(uuid))
+                ? [run(uuid, { hid, automatic: false })]
+                : [],
+          });
+        }
+        // Real `tix flow-bridge snapshot` indexes canonical UUIDs only, never `wf-…` HIDs.
+        const wantsUuid = body.runIds?.includes(uuid) ?? false;
+        return encode({
+          daemonId,
+          runs:
+            (isOne || duplicateAcrossDaemons) && wantsUuid
+              ? [run(uuid, { hid, automatic: false })]
+              : [],
+        });
+      }),
+    );
+    return Effect.gen(function* () {
+      yield* setup;
+      const found = yield* search({ threadId: "thread-a", query: hid });
+      expect(found.runs).toHaveLength(1);
+      expect(found.runs[0]).toMatchObject({
+        connectionId: "tix-one",
+        daemonId: "daemon-one",
+        runId: uuid,
+        hid,
+      });
+
+      const attached = yield* link({
+        threadId: "thread-a",
+        runId: hid,
+        attach: true,
+        relationship: "tracking",
+      });
+      expect(attached.runs).toHaveLength(1);
+      expect(attached.runs[0]).toMatchObject({
+        connectionId: "tix-one",
+        daemonId: "daemon-one",
+        runId: uuid,
+        hid,
+        relationship: "tracking",
+      });
+
+      const detached = yield* link({
+        threadId: "thread-a",
+        runId: hid,
+        attach: false,
+      });
+      expect(detached.runs).toHaveLength(0);
+
+      const explicitHid = yield* link({
+        threadId: "thread-a",
+        connectionId: "tix-one",
+        daemonId: "daemon-one",
+        runId: hid,
+        attach: true,
+        relationship: "waiting_on",
+      });
+      expect(explicitHid.runs[0]).toMatchObject({
+        runId: uuid,
+        hid,
+        relationship: "waiting_on",
+      });
+
+      duplicateAcrossDaemons = true;
+      const ambiguous = yield* Effect.result(
+        link({
+          threadId: "thread-b",
+          runId: hid,
+          attach: true,
+        }),
+      );
+      expect(ambiguous._tag).toBe("Failure");
+      if (ambiguous._tag === "Failure") {
+        expect(ambiguous.failure.message).toContain("multiple daemons");
+      }
+    }).pipe(Effect.provide(layer));
+  });
 });

@@ -102,11 +102,48 @@ const decodeRun = Schema.decodeSync(Schema.fromJsonString(TiximWorkflowRun));
 const decodeConfig = Schema.decodeEffect(Config);
 const decodeProviderThread = Schema.decodeEffect(Schema.fromJsonString(ProviderThread));
 const decodeSnapshot = Schema.decodeEffect(Schema.fromJsonString(Snapshot));
+const BridgeTarget = Schema.Struct({
+  command: Schema.String,
+  context: Schema.String,
+  env: Schema.Array(Schema.Tuple([Schema.String, Schema.String])),
+});
+type BridgeTarget = typeof BridgeTarget.Type;
+const encodeBridgeTarget = Schema.encodeSync(Schema.fromJsonString(BridgeTarget));
+const decodeBridgeTarget = Schema.decodeSync(Schema.fromJsonString(BridgeTarget));
+const isTiximCommandError = Schema.is(TiximCommandError);
 const failure = () =>
   new TiximCommandError({
     message: "The workflow connection is unavailable or access was denied.",
   });
-const safe = <A, E, R>(effect: Effect.Effect<A, E, R>) => effect.pipe(Effect.mapError(failure));
+const safe = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  effect.pipe(Effect.mapError((error) => (isTiximCommandError(error) ? error : failure())));
+
+export type WorkflowSearchInput = Omit<TiximWorkflowSearchInput, "connectionId"> & {
+  readonly connectionId?: string | undefined;
+};
+export type WorkflowLinkInput = Omit<TiximWorkflowLinkInput, "connectionId" | "daemonId"> & {
+  readonly connectionId?: string | undefined;
+  readonly daemonId?: string | undefined;
+};
+
+type ResolvedConnection = {
+  readonly id: string;
+  readonly context: string;
+  readonly label: string;
+  readonly environment: Record<string, string | undefined>;
+};
+
+const toBridgeTarget = (
+  selected: Pick<ResolvedConnection, "context" | "environment">,
+): BridgeTarget => ({
+  command: resolveTiximCommand(selected.environment),
+  context: selected.context,
+  env: Object.entries(selected.environment)
+    .filter((entry): entry is [string, string] => entry[1] !== undefined)
+    .toSorted(([a], [b]) => a.localeCompare(b)),
+});
+const targetKey = (selected: Pick<ResolvedConnection, "context" | "environment">) =>
+  encodeBridgeTarget(toBridgeTarget(selected));
 
 const threadExists = Effect.fn(function* (threadId: string) {
   const sql = yield* SqlClient.SqlClient;
@@ -133,26 +170,39 @@ export const connection = Effect.fn(function* (id: string) {
     environment: tiximHostEnvironment(environment, { context }),
   };
 });
+const readBridgeTarget = Effect.fn("TiximWorkflows.readBridgeTarget")(function* (
+  target: BridgeTarget,
+  command: "snapshot" | "search",
+  stdin: string,
+) {
+  const runner = yield* ProcessRunner.ProcessRunner;
+  const output = yield* runner.run({
+    command: target.command,
+    args: [...(target.context ? ["--context", target.context] : []), "flow-bridge", command],
+    stdin,
+    env: { ...Object.fromEntries(target.env), TIX_WAIT_FOR_DAEMON: "0" },
+    timeout: "45 seconds",
+    maxOutputBytes: 32 * 1024 * 1024,
+  });
+  if (output.code !== 0) return yield* failure();
+  return yield* decodeSnapshot(output.stdout);
+});
+const readBridgeFor = Effect.fn("TiximWorkflows.readBridgeFor")(function* (
+  selected: Pick<ResolvedConnection, "context" | "label" | "environment">,
+  command: "snapshot" | "search",
+  stdin: string,
+) {
+  return {
+    ...(yield* readBridgeTarget(toBridgeTarget(selected), command, stdin)),
+    label: selected.label,
+  };
+});
 const readBridge = Effect.fn("TiximWorkflows.readBridge")(function* (
   connectionId: string,
   command: "snapshot" | "search",
   stdin: string,
 ) {
-  const selected = yield* connection(connectionId);
-  const runner = yield* ProcessRunner.ProcessRunner;
-  const output = yield* runner.run({
-    command: resolveTiximCommand(selected.environment),
-    args: [...(selected.context ? ["--context", selected.context] : []), "flow-bridge", command],
-    stdin,
-    env: { ...selected.environment, TIX_WAIT_FOR_DAEMON: "0" },
-    timeout: "45 seconds",
-    maxOutputBytes: 32 * 1024 * 1024,
-  });
-  if (output.code !== 0) return yield* failure();
-  return {
-    ...(yield* decodeSnapshot(output.stdout)),
-    label: selected.label,
-  };
+  return yield* readBridgeFor(yield* connection(connectionId), command, stdin);
 });
 
 const snapshot = Effect.fn(function* (
@@ -178,6 +228,60 @@ const snapshot = Effect.fn(function* (
     "snapshot",
     encodeSnapshotInput({ origin: threadId, sessionIds, knownHosts, runIds }),
   );
+});
+
+type ConnectionGroup<T> = {
+  readonly key: string;
+  readonly representative: ResolvedConnection;
+  readonly entries: Array<T>;
+};
+
+const groupConnections = Effect.fn("TiximWorkflows.groupConnections")(function* <
+  T extends { readonly id: string },
+>(entries: ReadonlyArray<T>) {
+  const groups = new Map<string, ConnectionGroup<T>>();
+  const keyById = new Map<string, string>();
+  for (const entry of entries) {
+    const resolved = yield* Effect.result(connection(entry.id));
+    if (resolved._tag === "Failure") continue;
+    const selected: ResolvedConnection = { id: entry.id, ...resolved.success };
+    const key = targetKey(selected);
+    keyById.set(entry.id, key);
+    const existing = groups.get(key);
+    if (existing) existing.entries.push(entry);
+    else groups.set(key, { key, representative: selected, entries: [entry] });
+  }
+  return { groups: [...groups.values()], keyById };
+});
+
+const preferredConnections = Effect.fn("TiximWorkflows.preferredConnections")(function* (
+  threadId: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const settings = yield* (yield* ServerSettings.ServerSettingsService).getSettings;
+  const configured = new Map(
+    Object.entries(settings.providerInstances).filter(([, value]) => value.driver === "tixim"),
+  );
+  if (configured.size === 0)
+    return [] as ReadonlyArray<{ readonly id: string; readonly label: string }>;
+  const linked = yield* sql<{ connection_id: string }>`
+    SELECT DISTINCT connection_id FROM tixim_workflow_links
+    WHERE thread_id = ${threadId} AND excluded = 0`;
+  const providerThreads = yield* sql<{ payload_json: string }>`
+    SELECT payload_json FROM orchestration_v2_projection_provider_threads WHERE thread_id = ${threadId}`;
+  const preferred = new Set<string>();
+  for (const row of linked) {
+    if (configured.has(row.connection_id)) preferred.add(row.connection_id);
+  }
+  for (const row of providerThreads) {
+    const value = yield* decodeProviderThread(row.payload_json);
+    if (configured.has(value.providerInstanceId)) preferred.add(value.providerInstanceId);
+  }
+  for (const id of configured.keys()) preferred.add(id);
+  return Array.from(preferred, (id) => ({
+    id,
+    label: configured.get(id)?.displayName ?? id,
+  }));
 });
 
 const FINISHED_STATES = new Set(["completed", "failed", "cancelled"]);
@@ -240,23 +344,60 @@ export const list = Effect.fn(function* (threadId: string) {
       { ...run, availability: "unavailable" as const },
     ]),
   );
-  const reads = yield* Effect.forEach(
-    configured,
-    (entry) =>
-      Effect.result(
-        snapshot(
-          threadId,
-          entry.id,
+  const providerThreadRows = yield* sql<{
+    payload_json: string;
+  }>`SELECT payload_json FROM orchestration_v2_projection_provider_threads WHERE thread_id = ${threadId}`;
+  const sessionsByConnection = new Map<string, string[]>();
+  for (const row of providerThreadRows) {
+    const value = yield* decodeProviderThread(row.payload_json);
+    if (!value.nativeThreadRef?.nativeId) continue;
+    const listForConn = sessionsByConnection.get(value.providerInstanceId) ?? [];
+    listForConn.push(value.nativeThreadRef.nativeId);
+    sessionsByConnection.set(value.providerInstanceId, listForConn);
+  }
+  const knownHosts = yield* sql<{ daemonId: string; runId: string }>`
+    SELECT daemon_id AS daemonId, run_id AS runId FROM tixim_workflow_links
+    WHERE thread_id = ${threadId} AND source = 'agent_session' AND excluded = 0`;
+  const { groups, keyById } = yield* groupConnections(configured);
+  const groupReads = yield* Effect.forEach(
+    groups,
+    (group) => {
+      const groupIds = new Set(group.entries.map((entry) => entry.id));
+      const sessionIds = [
+        ...new Set(group.entries.flatMap((entry) => sessionsByConnection.get(entry.id) ?? [])),
+      ];
+      const runIds = [
+        ...new Set(
           attached
-            .filter(({ row, run }) => row.connection_id === entry.id && needsRead(run))
+            .filter(({ row, run }) => groupIds.has(row.connection_id) && needsRead(run))
             .map(({ row }) => row.run_id),
         ),
-      ).pipe(Effect.map((result) => ({ entry, result }))),
+      ];
+      return Effect.result(
+        readBridgeFor(
+          group.representative,
+          "snapshot",
+          encodeSnapshotInput({ origin: threadId, sessionIds, knownHosts, runIds }),
+        ),
+      ).pipe(Effect.map((result) => [group.key, { group, result }] as const));
+    },
     { concurrency: "unbounded" },
   );
+  const resultsByKey = new Map(groupReads);
+  const reconciledGroups = new Set<string>();
   const connections: TiximWorkflowConnection[] = [];
-  for (const { entry, result } of reads) {
-    const { id } = entry;
+  for (const entry of configured) {
+    const key = keyById.get(entry.id);
+    const groupRead = key === undefined ? undefined : resultsByKey.get(key);
+    if (groupRead === undefined) {
+      connections.push({
+        ...entry,
+        loading: false,
+        error: failure().message,
+      });
+      continue;
+    }
+    const { result } = groupRead;
     if (result._tag === "Failure") {
       connections.push({
         ...entry,
@@ -269,22 +410,30 @@ export const list = Effect.fn(function* (threadId: string) {
       continue;
     }
     const current = result.success;
-    connections.push({ id, label: current.label, daemonId: current.daemonId, available: true });
+    connections.push({
+      id: entry.id,
+      label: entry.label,
+      daemonId: current.daemonId,
+      available: true,
+    });
+    if (reconciledGroups.has(key!)) continue;
+    reconciledGroups.add(key!);
+    const { id } = entry;
     for (const value of current.runs) {
-      const key = `${current.daemonId}/${value.runId}`;
+      const runKey = `${current.daemonId}/${value.runId}`;
       const existing = previous.find(
         (row) => row.daemon_id === current.daemonId && row.run_id === value.runId,
       );
       if (existing?.excluded || (!existing && !value.automatic)) continue;
       const source = value.hosting
         ? ("agent_session" as const)
-        : (runs.get(key)?.source ??
+        : (runs.get(runKey)?.source ??
           (existing ? decodeRun(existing.payload_json).source : ("automatic" as const)));
       const run: TiximWorkflowRun = {
         ...value,
         daemonId: current.daemonId,
         connectionId:
-          runs.get(key)?.availability === "available" ? runs.get(key)!.connectionId : id,
+          runs.get(runKey)?.availability === "available" ? runs.get(runKey)!.connectionId : id,
         source,
         relationship: existing?.relationship ?? "owner",
         availability: "available",
@@ -296,7 +445,7 @@ export const list = Effect.fn(function* (threadId: string) {
         ON CONFLICT(thread_id, daemon_id, run_id) DO UPDATE SET payload_json = json_set(excluded.payload_json, '$.relationship', tixim_workflow_links.relationship), connection_id = excluded.connection_id, source = excluded.source,
           last_state = CASE WHEN tixim_workflow_links.last_state IN ('completed', 'failed', 'cancelled', 'skipped') AND excluded.last_state NOT IN ('completed', 'failed', 'cancelled', 'skipped') THEN excluded.last_state ELSE tixim_workflow_links.last_state END
         WHERE tixim_workflow_links.excluded = 0`;
-      runs.set(key, run);
+      runs.set(runKey, run);
     }
   }
   // A user can detach or change a relationship while a daemon snapshot is in flight.
@@ -352,22 +501,34 @@ const mentionedReferences = Effect.fn("TiximWorkflows.mentionedReferences")(func
   return [...mentions].slice(0, MENTION_LOOKUP_LIMIT);
 });
 
+const readSearchFor = (
+  selected: Pick<ResolvedConnection, "context" | "label" | "environment">,
+  input: typeof BridgeSearch.Type,
+) => readBridgeFor(selected, "search", encodeSearchInput(input));
 const readSearch = (connectionId: string, input: typeof BridgeSearch.Type) =>
   readBridge(connectionId, "search", encodeSearchInput(input));
-const readRecent = (connectionId: string) => readSearch(connectionId, { limit: RECENT_PAGE_SIZE });
-type BridgeRead = Effect.Success<ReturnType<typeof readBridge>>;
+const readRecentTarget = (key: string) =>
+  readBridgeTarget(
+    decodeBridgeTarget(key),
+    "search",
+    encodeSearchInput({ limit: RECENT_PAGE_SIZE }),
+  );
+type TargetSnapshot = Effect.Success<ReturnType<typeof readBridgeTarget>>;
 
-const matchesQuery = (run: BridgeRead["runs"][number], query: string) =>
+const matchesQuery = (run: TargetSnapshot["runs"][number], query: string) =>
   [run.name, run.definitionName, run.hid, run.runId].some((field) =>
     field?.toLowerCase().includes(query),
   );
-const activeThenNewest = (a: BridgeRead["runs"][number], b: BridgeRead["runs"][number]) =>
+const activeThenNewest = (
+  a: Pick<TiximWorkflowRun, "state" | "submittedAt">,
+  b: Pick<TiximWorkflowRun, "state" | "submittedAt">,
+) =>
   Number(FINISHED_STATES.has(a.state)) - Number(FINISHED_STATES.has(b.state)) ||
   (b.submittedAt ?? 0) - (a.submittedAt ?? 0);
 
 const searchImpl = Effect.fn("TiximWorkflows.search")(function* <E, R>(
-  input: TiximWorkflowSearchInput,
-  recent: (connectionId: string) => Effect.Effect<BridgeRead, E, R>,
+  input: WorkflowSearchInput,
+  recent: (key: string) => Effect.Effect<TargetSnapshot, E, R>,
 ) {
   yield* thread(input.threadId);
   const text = input.query.trim();
@@ -375,62 +536,143 @@ const searchImpl = Effect.fn("TiximWorkflows.search")(function* <E, R>(
   const mentions = input.mentionedOnly ? yield* mentionedReferences(input.threadId) : [];
   if (input.mentionedOnly && mentions.length === 0) return { runs: [], connections: [] };
   const daemonMatched = !input.mentionedOnly && input.includeHistory === true && query !== "";
-  const result = yield* input.mentionedOnly
-    ? readSearch(input.connectionId, { references: mentions })
-    : EXACT_REFERENCE.test(query)
-      ? readSearch(input.connectionId, { references: [query] })
-      : daemonMatched
-        ? readSearch(input.connectionId, { query: text, limit: SEARCH_RESULT_LIMIT })
-        : recent(input.connectionId);
-  return {
-    runs: result.runs
-      .filter(
-        (r) =>
-          (!input.mentionedOnly || mentions.includes(r.hid ?? r.runId)) &&
-          (daemonMatched || matchesQuery(r, query)),
-      )
-      .toSorted(activeThenNewest)
-      .slice(0, SEARCH_RESULT_LIMIT)
-      .map((r): TiximWorkflowRun => ({
-        ...r,
-        daemonId: result.daemonId,
-        connectionId: input.connectionId,
-        source: "manual",
-        relationship: "tracking",
-        availability: "available",
-      })),
-    connections: [
-      { id: input.connectionId, label: result.label, daemonId: result.daemonId, available: true },
-    ],
-  };
-});
-export const search = (input: TiximWorkflowSearchInput) => safe(searchImpl(input, readRecent));
-
-export const listConnections = Effect.fn("TiximWorkflows.listConnections")(function* () {
-  const settings = yield* (yield* ServerSettings.ServerSettingsService).getSettings;
-  const entries = Object.entries(settings.providerInstances).filter(
-    ([, value]) => value.driver === "tixim",
-  );
-  const connections = yield* Effect.forEach(
-    entries,
-    ([id, entry]) =>
-      readSearch(id, { limit: 1 }).pipe(
-        Effect.map((read): TiximWorkflowConnection => ({
-          id,
-          label: read.label,
-          daemonId: read.daemonId,
+  // Shares the enclosing TiximWorkflows.search span.
+  const runTargetQuery = Effect.fnUntraced(function* (
+    selected: Pick<ResolvedConnection, "context" | "label" | "environment">,
+  ) {
+    if (input.mentionedOnly) return yield* readSearchFor(selected, { references: mentions });
+    if (EXACT_REFERENCE.test(query)) return yield* readSearchFor(selected, { references: [query] });
+    if (daemonMatched) {
+      return yield* readSearchFor(selected, { query: text, limit: SEARCH_RESULT_LIMIT });
+    }
+    const cached = yield* recent(targetKey(selected));
+    return { ...cached, label: selected.label };
+  });
+  const explicitConnectionId = input.connectionId?.trim() || undefined;
+  if (explicitConnectionId !== undefined) {
+    const selected = yield* connection(explicitConnectionId);
+    const result = yield* runTargetQuery(selected);
+    return {
+      runs: result.runs
+        .filter(
+          (r) =>
+            (!input.mentionedOnly || mentions.includes(r.hid ?? r.runId)) &&
+            (daemonMatched || matchesQuery(r, query)),
+        )
+        .toSorted(activeThenNewest)
+        .slice(0, SEARCH_RESULT_LIMIT)
+        .map((r): TiximWorkflowRun => ({
+          ...r,
+          daemonId: result.daemonId,
+          connectionId: explicitConnectionId,
+          source: "manual",
+          relationship: "tracking",
+          availability: "available",
+        })),
+      connections: [
+        {
+          id: explicitConnectionId,
+          label: result.label,
+          daemonId: result.daemonId,
           available: true,
-        })),
-        Effect.orElseSucceed((): TiximWorkflowConnection => ({
-          id,
-          label: entry.displayName ?? id,
-          daemonId: "",
-          available: false,
-          error: failure().message,
-        })),
+        },
+      ],
+    };
+  }
+  const candidates = yield* preferredConnections(input.threadId);
+  if (candidates.length === 0) return { runs: [], connections: [] };
+  const { groups, keyById } = yield* groupConnections(candidates);
+  const groupReads = yield* Effect.forEach(
+    groups,
+    (group) =>
+      Effect.result(runTargetQuery(group.representative)).pipe(
+        Effect.map((result) => [group.key, { group, result }] as const),
       ),
     { concurrency: "unbounded" },
   );
+  const resultsByKey = new Map(groupReads);
+  const connections: TiximWorkflowConnection[] = candidates.map((candidate) => {
+    const key = keyById.get(candidate.id);
+    const read = key === undefined ? undefined : resultsByKey.get(key);
+    if (read === undefined || read.result._tag === "Failure") {
+      return {
+        id: candidate.id,
+        label: candidate.label,
+        daemonId: "",
+        available: false,
+        error: failure().message,
+      };
+    }
+    return {
+      id: candidate.id,
+      label: candidate.label,
+      daemonId: read.result.success.daemonId,
+      available: true,
+    };
+  });
+  const merged = new Map<string, TiximWorkflowRun>();
+  for (const [, { group, result }] of groupReads) {
+    if (result._tag === "Failure") continue;
+    const current = result.success;
+    for (const r of current.runs) {
+      if (
+        (input.mentionedOnly && !mentions.includes(r.hid ?? r.runId)) ||
+        (!daemonMatched && !matchesQuery(r, query))
+      )
+        continue;
+      const runKey = `${current.daemonId}/${r.runId}`;
+      if (merged.has(runKey)) continue;
+      merged.set(runKey, {
+        ...r,
+        daemonId: current.daemonId,
+        connectionId: group.representative.id,
+        source: "manual",
+        relationship: "tracking",
+        availability: "available",
+      });
+    }
+  }
+  return {
+    runs: [...merged.values()].toSorted(activeThenNewest).slice(0, SEARCH_RESULT_LIMIT),
+    connections,
+  };
+});
+export const search = (input: WorkflowSearchInput) => safe(searchImpl(input, readRecentTarget));
+
+export const listConnections = Effect.fn("TiximWorkflows.listConnections")(function* () {
+  const settings = yield* (yield* ServerSettings.ServerSettingsService).getSettings;
+  const entries = Object.entries(settings.providerInstances)
+    .filter(([, value]) => value.driver === "tixim")
+    .map(([id, entry]) => ({ id, label: entry.displayName ?? id }));
+  const { groups, keyById } = yield* groupConnections(entries);
+  const groupReads = yield* Effect.forEach(
+    groups,
+    (group) =>
+      Effect.result(readSearchFor(group.representative, { limit: 1 })).pipe(
+        Effect.map((result) => [group.key, result] as const),
+      ),
+    { concurrency: "unbounded" },
+  );
+  const resultsByKey = new Map(groupReads);
+  const connections = entries.map((entry): TiximWorkflowConnection => {
+    const key = keyById.get(entry.id);
+    const result = key === undefined ? undefined : resultsByKey.get(key);
+    if (result === undefined || result._tag === "Failure") {
+      return {
+        id: entry.id,
+        label: entry.label,
+        daemonId: "",
+        available: false,
+        error: failure().message,
+      };
+    }
+    return {
+      id: entry.id,
+      label: entry.label,
+      daemonId: result.success.daemonId,
+      available: true,
+    };
+  });
   return { connections };
 }, safe);
 
@@ -440,37 +682,136 @@ export const makeCachedSearch = Effect.gen(function* () {
     SqlClient.SqlClient | ServerSettings.ServerSettingsService | ProcessRunner.ProcessRunner
   >();
   const recentRuns = yield* Cache.makeWith(
-    (connectionId: string) => readRecent(connectionId).pipe(Effect.provide(context)),
+    (key: string) => readRecentTarget(key).pipe(Effect.provide(context)),
     {
       capacity: 16,
       timeToLive: (exit) => (Exit.isSuccess(exit) ? RECENT_PAGE_TTL : Duration.zero),
     },
   );
-  return (input: TiximWorkflowSearchInput) =>
-    safe(searchImpl(input, (id) => Cache.get(recentRuns, id))).pipe(Effect.provide(context));
+  return (input: WorkflowSearchInput) =>
+    safe(searchImpl(input, (key) => Cache.get(recentRuns, key))).pipe(Effect.provide(context));
 });
 
-const dropPending = Effect.fn(function* (input: TiximWorkflowLinkInput) {
+const dropPending = Effect.fn(function* (input: {
+  readonly threadId: string;
+  readonly daemonId: string;
+  readonly runId: string;
+}) {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`DELETE FROM tixim_workflow_notifications
     WHERE thread_id = ${input.threadId} AND daemon_id = ${input.daemonId} AND run_id = ${input.runId} AND wake_id IS NULL`;
 });
 
-const linkImpl = Effect.fn(function* (input: TiximWorkflowLinkInput) {
+const resolveCanonicalOnConnection = Effect.fn("TiximWorkflows.resolveCanonicalOnConnection")(
+  function* (threadId: string, connectionId: string, daemonId: string, ref: string) {
+    const current = yield* snapshot(threadId, connectionId, [ref]);
+    if (current.daemonId !== daemonId) return yield* failure();
+    const direct = current.runs.find((r) => r.runId === ref || r.hid === ref);
+    if (direct) return { current, found: direct };
+    const searched = yield* readSearch(connectionId, { references: [ref] });
+    if (searched.daemonId !== daemonId) return yield* failure();
+    const matched = searched.runs.find((r) => r.runId === ref || r.hid === ref);
+    if (!matched) return yield* failure();
+    const reloaded = yield* snapshot(threadId, connectionId, [matched.runId]);
+    if (reloaded.daemonId !== daemonId) return yield* failure();
+    const found = reloaded.runs.find((r) => r.runId === matched.runId);
+    if (!found) return yield* failure();
+    return { current: reloaded, found };
+  },
+);
+
+const resolveTargetForAttach = Effect.fn("TiximWorkflows.resolveTargetForAttach")(function* (
+  threadId: string,
+  ref: string,
+  connectionId: string | undefined,
+  daemonId: string | undefined,
+) {
+  const candidates =
+    connectionId !== undefined
+      ? [{ id: connectionId, label: (yield* connection(connectionId)).label }]
+      : yield* preferredConnections(threadId);
+  if (candidates.length === 0) {
+    return yield* new TiximCommandError({
+      message: "No Tixim workflow connections are configured.",
+    });
+  }
+  const { groups } = yield* groupConnections(candidates);
+  const reads = yield* Effect.forEach(
+    groups,
+    (group) =>
+      Effect.result(readSearchFor(group.representative, { references: [ref] })).pipe(
+        Effect.map((result) => ({ group, result })),
+      ),
+    { concurrency: "unbounded" },
+  );
+  let anyAvailable = false;
+  const matches = new Map<
+    string,
+    { readonly connectionId: string; readonly daemonId: string; readonly runId: string }
+  >();
+  for (const { group, result } of reads) {
+    if (result._tag === "Failure") continue;
+    anyAvailable = true;
+    if (daemonId !== undefined && result.success.daemonId !== daemonId) continue;
+    for (const r of result.success.runs) {
+      if (r.runId !== ref && r.hid !== ref) continue;
+      const runKey = `${result.success.daemonId}/${r.runId}`;
+      if (!matches.has(runKey)) {
+        matches.set(runKey, {
+          connectionId: group.representative.id,
+          daemonId: result.success.daemonId,
+          runId: r.runId,
+        });
+      }
+    }
+  }
+  if (!anyAvailable) return yield* failure();
+  const found = [...matches.values()];
+  if (found.length === 0) {
+    return yield* new TiximCommandError({
+      message: `Workflow run \`${ref}\` was not found on any available Tixim connection.`,
+    });
+  }
+  if (found.length > 1) {
+    const choices = found
+      .map((m) => `connectionId=${m.connectionId} daemonId=${m.daemonId}`)
+      .join(", ");
+    return yield* new TiximCommandError({
+      message: `Workflow run \`${ref}\` matched multiple daemons; pass \`connectionId\` and \`daemonId\` (${choices}).`,
+    });
+  }
+  return found[0]!;
+});
+
+const linkImpl = Effect.fn(function* (input: WorkflowLinkInput) {
   yield* thread(input.threadId);
   const sql = yield* SqlClient.SqlClient;
+  const ref = input.runId.trim();
+  if (!ref) {
+    return yield* new TiximCommandError({ message: "Workflow run ID is required." });
+  }
+  const connectionId = input.connectionId?.trim() || undefined;
+  const daemonId = input.daemonId?.trim() || undefined;
   if (input.attach) {
+    const target =
+      connectionId !== undefined && daemonId !== undefined
+        ? { connectionId, daemonId, runId: ref }
+        : yield* resolveTargetForAttach(input.threadId, ref, connectionId, daemonId);
+    const { current, found } = yield* resolveCanonicalOnConnection(
+      input.threadId,
+      target.connectionId,
+      target.daemonId,
+      target.runId,
+    );
+    const canonicalRunId = found.runId;
     const previous = yield* sql<{
       source: TiximWorkflowRun["source"];
       relationship: TiximWorkflowRelationship;
     }>`SELECT source, relationship FROM tixim_workflow_links
-      WHERE thread_id = ${input.threadId} AND daemon_id = ${input.daemonId} AND run_id = ${input.runId}`;
-    const current = yield* snapshot(input.threadId, input.connectionId, [input.runId]);
-    const found = current.runs.find((r) => r.runId === input.runId);
-    if (current.daemonId !== input.daemonId || !found) return yield* failure();
+      WHERE thread_id = ${input.threadId} AND daemon_id = ${current.daemonId} AND run_id = ${canonicalRunId}`;
     const run: TiximWorkflowRun = {
       ...found,
-      connectionId: input.connectionId,
+      connectionId: target.connectionId,
       daemonId: current.daemonId,
       source: found.hosting ? "agent_session" : (previous[0]?.source ?? "manual"),
       relationship:
@@ -479,20 +820,58 @@ const linkImpl = Effect.fn(function* (input: TiximWorkflowLinkInput) {
     };
     // Starting to track reports nothing already visible; a relationship swap keeps a pending edge.
     yield* sql`INSERT INTO tixim_workflow_links (thread_id, daemon_id, run_id, connection_id, source, relationship, excluded, payload_json, last_state, attention_seen)
-      SELECT ${input.threadId}, ${input.daemonId}, ${input.runId}, ${input.connectionId}, ${run.source}, ${run.relationship}, 0, ${encodeRun(run)}, ${run.state}, ${run.attention ? 1 : 0}
+      SELECT ${input.threadId}, ${current.daemonId}, ${canonicalRunId}, ${target.connectionId}, ${run.source}, ${run.relationship}, 0, ${encodeRun(run)}, ${run.state}, ${run.attention ? 1 : 0}
       WHERE EXISTS (SELECT 1 FROM orchestration_v2_projection_threads WHERE thread_id = ${input.threadId} AND deleted_at IS NULL)
       ON CONFLICT(thread_id, daemon_id, run_id) DO UPDATE SET connection_id = excluded.connection_id, source = excluded.source, payload_json = excluded.payload_json,
         last_state = CASE WHEN tixim_workflow_links.excluded = 1 OR tixim_workflow_links.relationship = 'untracked' THEN excluded.last_state ELSE tixim_workflow_links.last_state END,
         attention_seen = CASE WHEN tixim_workflow_links.excluded = 1 OR tixim_workflow_links.relationship = 'untracked' THEN excluded.attention_seen ELSE tixim_workflow_links.attention_seen END,
         relationship = excluded.relationship, excluded = 0`;
-    if (run.relationship === "untracked") yield* dropPending(input);
+    if (run.relationship === "untracked") {
+      yield* dropPending({
+        threadId: input.threadId,
+        daemonId: current.daemonId,
+        runId: canonicalRunId,
+      });
+    }
   } else {
-    yield* sql`UPDATE tixim_workflow_links SET excluded = 1 WHERE thread_id = ${input.threadId} AND daemon_id = ${input.daemonId} AND run_id = ${input.runId}`;
-    yield* dropPending(input);
+    const linked = yield* sql<{
+      daemon_id: string;
+      run_id: string;
+      connection_id: string;
+      payload_json: string;
+    }>`SELECT daemon_id, run_id, connection_id, payload_json FROM tixim_workflow_links
+      WHERE thread_id = ${input.threadId} AND excluded = 0`;
+    const matches = linked.filter((row) => {
+      if (daemonId !== undefined && row.daemon_id !== daemonId) return false;
+      if (connectionId !== undefined && row.connection_id !== connectionId) return false;
+      return row.run_id === ref || decodeRun(row.payload_json).hid === ref;
+    });
+    if (matches.length > 1) {
+      const choices = matches
+        .map((m) => `connectionId=${m.connection_id} daemonId=${m.daemon_id}`)
+        .join(", ");
+      return yield* new TiximCommandError({
+        message: `Workflow run \`${ref}\` matched multiple daemons; pass \`connectionId\` and \`daemonId\` (${choices}).`,
+      });
+    }
+    const target =
+      matches[0] !== undefined
+        ? { daemonId: matches[0].daemon_id, runId: matches[0].run_id }
+        : daemonId !== undefined
+          ? { daemonId, runId: ref }
+          : undefined;
+    if (target !== undefined) {
+      yield* sql`UPDATE tixim_workflow_links SET excluded = 1 WHERE thread_id = ${input.threadId} AND daemon_id = ${target.daemonId} AND run_id = ${target.runId}`;
+      yield* dropPending({
+        threadId: input.threadId,
+        daemonId: target.daemonId,
+        runId: target.runId,
+      });
+    }
   }
   return yield* list(input.threadId);
 });
-export const link = (input: TiximWorkflowLinkInput) => safe(linkImpl(input));
+export const link = (input: WorkflowLinkInput) => safe(linkImpl(input));
 
 const readProgress = Effect.fn("TiximWorkflows.readProgress")(function* (
   connectionId: string,
@@ -841,10 +1220,10 @@ export class WorkflowOperations extends Context.Service<
       threadId: string,
     ) => Effect.Effect<typeof TiximWorkflowListResult.Type, TiximCommandError>;
     readonly search: (
-      input: TiximWorkflowSearchInput,
+      input: WorkflowSearchInput,
     ) => Effect.Effect<typeof TiximWorkflowListResult.Type, TiximCommandError>;
     readonly link: (
-      input: TiximWorkflowLinkInput,
+      input: WorkflowLinkInput,
     ) => Effect.Effect<typeof TiximWorkflowListResult.Type, TiximCommandError>;
   }
 >()("t3/plugins/tixim/TiximWorkflows/WorkflowOperations") {}
@@ -854,6 +1233,7 @@ export const layer = Layer.effect(
     const context = yield* Effect.context<
       SqlClient.SqlClient | ServerSettings.ServerSettingsService | ProcessRunner.ProcessRunner
     >();
+    const cachedSearch = yield* makeCachedSearch;
     return WorkflowOperations.of({
       observe: Effect.fn("WorkflowOperations.observe")(
         (id: string, targets: ReadonlyArray<TiximWorkflowRun>) =>
@@ -866,10 +1246,10 @@ export const layer = Layer.effect(
       list: Effect.fn("WorkflowOperations.list")((id: string) =>
         safe(list(id)).pipe(Effect.provide(context)),
       ),
-      search: Effect.fn("WorkflowOperations.search")((input: TiximWorkflowSearchInput) =>
-        search(input).pipe(Effect.provide(context)),
+      search: Effect.fn("WorkflowOperations.search")((input: WorkflowSearchInput) =>
+        cachedSearch(input),
       ),
-      link: Effect.fn("WorkflowOperations.link")((input: TiximWorkflowLinkInput) =>
+      link: Effect.fn("WorkflowOperations.link")((input: WorkflowLinkInput) =>
         link(input).pipe(Effect.provide(context)),
       ),
     });

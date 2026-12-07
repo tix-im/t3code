@@ -2,6 +2,7 @@ import {
   ThreadId,
   OrchestratorMcpFailure,
   TiximWorkflowRunDetails,
+  type TiximCommandError,
   type TiximWorkflowListResult,
   type TiximWorkflowRelationship,
 } from "@t3tools/contracts";
@@ -26,11 +27,23 @@ const writesThread = <P extends { readonly threadId?: ThreadId | undefined }, A,
   handle: (params: P) => Effect.Effect<A, E, R>,
 ) => McpToolAccess.writesThreads((params: P) => [params.threadId], handle);
 
+const redactedRunDetails = Struct.keys(TiximWorkflowRunDetails).filter((key) => key !== "hid");
 // Report text and step names are run output, which must not reach an agent as tool results.
 const forAgent = (result: typeof TiximWorkflowListResult.Type) => ({
   ...result,
-  runs: result.runs.map((run) => Struct.omit(run, Struct.keys(TiximWorkflowRunDetails))),
+  runs: result.runs.map((run) => Struct.omit(run, redactedRunDetails)),
 });
+
+const workflowFailure = (error: TiximCommandError) =>
+  new OrchestratorMcpFailure({
+    code:
+      error.message.includes("multiple daemons") ||
+      error.message.includes("was not found") ||
+      error.message.includes("is required")
+        ? "invalid_request"
+        : "orchestration_error",
+    message: error.message,
+  });
 
 const workflowOperation = Effect.fn(function* (input: {
   threadId?: ThreadId | undefined;
@@ -53,28 +66,29 @@ const workflowOperation = Effect.fn(function* (input: {
   if (Option.isNone(available)) return yield* unavailable();
   const workflows = available.value;
   if (input.action === "list")
-    return yield* workflows.list(threadId).pipe(Effect.map(forAgent), Effect.mapError(unavailable));
-  const connectionId = yield* required(input.connectionId, "connectionId");
+    return yield* workflows
+      .list(threadId)
+      .pipe(Effect.map(forAgent), Effect.mapError(workflowFailure));
   if (input.action === "search")
     return yield* workflows
       .search({
         threadId,
-        connectionId,
+        ...(input.connectionId === undefined ? {} : { connectionId: input.connectionId }),
         query: input.query ?? "",
         ...(input.mentionedOnly === undefined ? {} : { mentionedOnly: input.mentionedOnly }),
         includeHistory: input.query !== undefined && input.query.trim() !== "",
       })
-      .pipe(Effect.map(forAgent), Effect.mapError(unavailable));
+      .pipe(Effect.map(forAgent), Effect.mapError(workflowFailure));
   return yield* workflows
     .link({
       threadId,
-      connectionId,
-      daemonId: yield* required(input.daemonId, "daemonId"),
+      ...(input.connectionId === undefined ? {} : { connectionId: input.connectionId }),
+      ...(input.daemonId === undefined ? {} : { daemonId: input.daemonId }),
       runId: yield* required(input.runId, "runId"),
       attach: input.action === "attach",
       ...(input.relationship === undefined ? {} : { relationship: input.relationship }),
     })
-    .pipe(Effect.map(forAgent), Effect.mapError(unavailable));
+    .pipe(Effect.map(forAgent), Effect.mapError(workflowFailure));
 });
 
 export const layer = McpToolAccess.toLayer(toolkit, {
